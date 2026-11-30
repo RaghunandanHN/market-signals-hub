@@ -2,6 +2,8 @@ from datetime import datetime, timedelta
 import json
 import os
 import re
+import urllib.error
+import urllib.request
 import gspread
 import pandas as pd
 import streamlit as st
@@ -162,6 +164,15 @@ GOOGLE_SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "")
 SERVICE_ACCOUNT_FILE = os.getenv("SERVICE_ACCOUNT_FILE", "service_account.json")
 TRADINGVIEW_LAYOUT_ID = os.getenv("TRADINGVIEW_LAYOUT_ID", "qQrGXVOL")
 
+GEMINI_KEYS = [
+    "AIzaSyDBcMUfIPQre2YRs5yioU-99ptbnn29V1k",
+    "AIzaSyBRjenCXtOZuV6aapfGDrUB2Gsz5LofC1M",
+    "AIzaSyB6_AadZgNhqNwAws1t1xYhlq5nJP8vkmw",
+    "AIzaSyC-8d3GO9UusoitmGKuKYHM1wWlyp0b3zs",
+    "AIzaSyB97D8fO9ua4M-ODOxG6mNw2x6z7wjo8Bs",
+    "AIzaSyACN1db7fSuxEsBaMpCDhBUI43Opr6lcJM",
+]
+
 WATCHLIST_TAB_NAME = "Watchlist"
 NOTES_TAB_NAME = "Notes"
 
@@ -270,7 +281,6 @@ EXCLUDED_BANK_PSU_SYMBOLS = {
     "VEDL",
     "NHPC",
     "SJVN",
-    " CochinShip",
     "COCHINSHIP",
     "MAZDOCK",
     "BDL",
@@ -933,7 +943,7 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
 
 
 # -----------------------------------------------------------------------------
-# 2B. 4-WEEK CROSS-CATEGORY ANALYTICS & STOCK RECOMMENDATION ENGINE
+# 2B. GEMINI AI SCRUTINY & 4-WEEK ANALYTICS ENGINE
 # -----------------------------------------------------------------------------
 def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
     s_up = str(sym or "").upper().strip()
@@ -947,7 +957,140 @@ def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
     return False
 
 
-def _build_four_week_analytics(
+def _extract_json_block(raw_text: str) -> dict | None:
+    txt = str(raw_text or "").strip()
+    if not txt:
+        return None
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", txt, flags=re.DOTALL)
+    candidate = fenced.group(1) if fenced else txt
+    try:
+        return json.loads(candidate)
+    except Exception:
+        start = candidate.find("{")
+        end = candidate.rfind("}")
+        if start != -1 and end != -1 and end > start:
+            try:
+                return json.loads(candidate[start : end + 1])
+            except Exception:
+                return None
+    return None
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def _call_gemini_scrutiny_cached(
+    window_start: str,
+    window_end: str,
+    candidates_json: str,
+) -> tuple[dict[str, dict], str | None]:
+    if not GEMINI_KEYS:
+        return {}, "No Gemini API keys configured."
+
+    prompt = (
+        "You are an institutional Indian equity swing-trading & quantitative risk analyst.\n"
+        f"Review these candidate NSE stocks generated across the last 4 weeks ({window_start} to {window_end}).\n"
+        "Perform strict technical, trend, momentum, volume/participation, and risk-reward scrutiny "
+        "to identify which stock has the strongest immediate near-term upside potential.\n"
+        "Rules:\n"
+        "- Favor multi-category/multi-strategy confluence, actionable setups (Ready/Breakout/Reclaim/Confirm), "
+        "smooth trends (higher R2), healthy momentum (RSI roughly 50-72, penalizing extreme >82 overbought stretch), "
+        "strong liquidity/turnover, and controlled stop-loss risk.\n"
+        "- Reject or mark WATCH if risk is excessive, RSI is overextended, or signals are weak/stale.\n"
+        "Return ONLY valid JSON with this exact structure:\n"
+        "{\n"
+        '  "top_winner_symbol": "SYMBOL",\n'
+        '  "evaluations": [\n'
+        "    {\n"
+        '      "symbol": "SYMBOL",\n'
+        '      "verdict": "QUALIFIED",\n'
+        '      "ai_score": 88.5,\n'
+        '      "trend_check": "PASS",\n'
+        '      "momentum_check": "PASS",\n'
+        '      "risk_check": "PASS",\n'
+        '      "rationale": "Concise 1-2 sentence institutional rationale"\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+        f"Candidates:\n{candidates_json}"
+    )
+
+    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+        },
+    }
+    body_bytes = json.dumps(payload).encode("utf-8")
+    last_err = None
+
+    for key_idx, api_key in enumerate(GEMINI_KEYS, start=1):
+        clean_key = str(api_key or "").strip()
+        if not clean_key:
+            continue
+        for model_name in models:
+            url = (
+                f"https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model_name}:generateContent?key={clean_key}"
+            )
+            req = urllib.request.Request(
+                url,
+                data=body_bytes,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    resp_data = json.loads(resp.read().decode("utf-8"))
+                parts = (
+                    resp_data.get("candidates", [{}])[0]
+                    .get("content", {})
+                    .get("parts", [])
+                )
+                joined_text = "".join(
+                    p.get("text", "") for p in parts if isinstance(p, dict)
+                )
+                parsed = _extract_json_block(joined_text)
+                if isinstance(parsed, dict) and isinstance(
+                    parsed.get("evaluations"), list
+                ):
+                    eval_map: dict[str, dict] = {}
+                    top_sym = str(parsed.get("top_winner_symbol", "")).strip().upper()
+                    for item in parsed["evaluations"]:
+                        if not isinstance(item, dict):
+                            continue
+                        s_key = str(item.get("symbol", "")).strip().upper()
+                        if not s_key:
+                            continue
+                        eval_map[s_key] = {
+                            "verdict": str(item.get("verdict", "WATCH")).upper().strip(),
+                            "ai_score": float(item.get("ai_score", 0.0) or 0.0),
+                            "trend_check": str(item.get("trend_check", "CHECK")).strip(),
+                            "momentum_check": str(item.get("momentum_check", "CHECK")).strip(),
+                            "risk_check": str(item.get("risk_check", "CHECK")).strip(),
+                            "rationale": str(item.get("rationale", "")).strip(),
+                            "is_gemini_winner": (s_key == top_sym),
+                        }
+                    if eval_map:
+                        return (
+                            eval_map,
+                            f"Gemini AI scrutiny completed via Key #{key_idx} ({model_name}).",
+                        )
+                last_err = f"Key #{key_idx} ({model_name}) returned unexpected JSON format."
+            except urllib.error.HTTPError as http_err:
+                detail = ""
+                try:
+                    detail = http_err.read().decode("utf-8")[:160]
+                except Exception:
+                    pass
+                last_err = f"Key #{key_idx} ({model_name}) HTTP {http_err.code}: {detail}"
+            except Exception as exc:
+                last_err = f"Key #{key_idx} ({model_name}) error: {exc}"
+
+    return {}, f"Gemini AI fallback active ({last_err or 'all keys exhausted'})."
+
+
+def _build_four_week_ai_analytics(
     sig_df: pd.DataFrame, live_df: pd.DataFrame, exclude_bank_psu: bool = True
 ) -> dict:
     combined_records: list[dict] = []
@@ -963,7 +1106,8 @@ def _build_four_week_analytics(
                 parsed_dates.append(dt_val)
             combined_records.append({
                 "Source": "Signals",
-                "Category": str(r.get("Strategy", "Uncategorized")).strip() or "Uncategorized",
+                "Category": str(r.get("Strategy", "Uncategorized")).strip()
+                or "Uncategorized",
                 "Action": str(r.get("Action", "")).strip(),
                 "Symbol": sym,
                 "Date": str(r.get("Date", "")).strip(),
@@ -1000,9 +1144,12 @@ def _build_four_week_analytics(
             rsi_val = float(r.get("RSI_14", r.get("RSI", 0.0)) or 0.0)
             vol_val = float(r.get("Volume", r.get("Vol", 0.0)) or 0.0)
             rvol_val = float(
-                r.get("Vol_Ratio_20D", r.get("Vol_Ratio", r.get("RVOL", 0.0))) or 0.0
+                r.get("Vol_Ratio_20D", r.get("Vol_Ratio", r.get("RVOL", 0.0)))
+                or 0.0
             )
-            ltp_val = float(r.get("Close", r.get("LTP", r.get("Price", 0.0))) or 0.0)
+            ltp_val = float(
+                r.get("Close", r.get("LTP", r.get("Price", 0.0))) or 0.0
+            )
             cat_val = str(r.get("Category", "Live")).strip() or "Live"
             combined_records.append({
                 "Source": "Live Stream",
@@ -1046,18 +1193,41 @@ def _build_four_week_analytics(
             )
         ].copy()
 
+    window_start_str = cutoff_date.strftime("%Y-%m-%d")
+    window_end_str = anchor_date.strftime("%Y-%m-%d")
+
     if w4_df.empty:
-        return {"empty": True, "window_start": cutoff_date.strftime("%Y-%m-%d"), "window_end": anchor_date.strftime("%Y-%m-%d")}
+        return {
+            "empty": True,
+            "window_start": window_start_str,
+            "window_end": window_end_str,
+        }
 
     # Category summary across last 4 weeks
     cat_rows = []
     for cat_name, grp in w4_df.groupby("Category"):
         ready_cnt = int(
-            grp["Action"].str.contains("Ready|Breakout|Reclaim|Buy|Confirm", case=False, na=False).sum()
+            grp["Action"]
+            .str.contains(
+                "Ready|Breakout|Reclaim|Buy|Confirm", case=False, na=False
+            )
+            .sum()
         )
-        avg_r2 = float(grp.loc[grp["R2"] > 0, "R2"].mean()) if (grp["R2"] > 0).any() else 0.0
-        avg_rsi = float(grp.loc[grp["RSI"] > 0, "RSI"].mean()) if (grp["RSI"] > 0).any() else 0.0
-        avg_rvol = float(grp.loc[grp["RVOL"] > 0, "RVOL"].mean()) if (grp["RVOL"] > 0).any() else 0.0
+        avg_r2 = (
+            float(grp.loc[grp["R2"] > 0, "R2"].mean())
+            if (grp["R2"] > 0).any()
+            else 0.0
+        )
+        avg_rsi = (
+            float(grp.loc[grp["RSI"] > 0, "RSI"].mean())
+            if (grp["RSI"] > 0).any()
+            else 0.0
+        )
+        avg_rvol = (
+            float(grp.loc[grp["RVOL"] > 0, "RVOL"].mean())
+            if (grp["RVOL"] > 0).any()
+            else 0.0
+        )
         cat_rows.append({
             "Category": cat_name,
             "Signals_4W": int(len(grp)),
@@ -1075,8 +1245,8 @@ def _build_four_week_analytics(
     dated_only = w4_df[w4_df["Parsed_Date"].notna()].copy()
     if not dated_only.empty:
         dated_only["Week_Bucket"] = (
-            ((anchor_date - dated_only["Parsed_Date"]).dt.days // 7).clip(0, 3)
-        )
+            (anchor_date - dated_only["Parsed_Date"]).dt.days // 7
+        ).clip(0, 3)
         week_labels = {
             3: "Week 1 (22–28d ago)",
             2: "Week 2 (15–21d ago)",
@@ -1096,16 +1266,19 @@ def _build_four_week_analytics(
             ]
         )
     else:
-        week_summary_df = pd.DataFrame(columns=["Week", "Signals", "Unique_Stocks", "Categories"])
+        week_summary_df = pd.DataFrame(
+            columns=["Week", "Signals", "Unique_Stocks", "Categories"]
+        )
 
-    # Candidate scoring over the last 4 weeks
+    # Pre-screen & rank candidates for Gemini scrutiny
     max_cat_count = max(1, int(w4_df["Category"].nunique()))
-    max_sig_per_sym = max(1, int(w4_df.groupby("Symbol").size().max()))
     max_turnover = max(1.0, float(w4_df["Turnover"].max()))
 
-    scored_rows = []
+    base_candidates = []
     for sym, grp in w4_df.groupby("Symbol"):
-        grp_sorted = grp.sort_values(by=["Parsed_Date", "Hits"], ascending=[True, True])
+        grp_sorted = grp.sort_values(
+            by=["Parsed_Date", "Hits"], ascending=[True, True]
+        )
         latest = grp_sorted.iloc[-1]
 
         cat_list = sorted(grp["Category"].unique().tolist())
@@ -1114,7 +1287,9 @@ def _build_four_week_analytics(
         max_hits = float(grp["Hits"].max())
         actionable_events = int(
             grp["Action"]
-            .str.contains("Ready|Breakout|Reclaim|Buy|Confirm", case=False, na=False)
+            .str.contains(
+                "Ready|Breakout|Reclaim|Buy|Confirm", case=False, na=False
+            )
             .sum()
         )
         recent_7d_events = int(
@@ -1143,12 +1318,16 @@ def _build_four_week_analytics(
         sl_val = float(latest["SL"])
         risk_pct_val = float(latest["Risk_Pct"])
 
-        # Composite upside potential score (0 - 100 scale)
-        confluence_pts = min(30.0, (cat_count / min(4.0, float(max_cat_count))) * 22.0 + min(8.0, (total_events - 1) * 2.0))
-        action_pts = min(22.0, actionable_events * 7.5 + recent_7d_events * 3.0)
+        confluence_pts = min(
+            30.0,
+            (cat_count / min(4.0, float(max_cat_count))) * 22.0
+            + min(8.0, (total_events - 1) * 2.0),
+        )
+        action_pts = min(
+            22.0, actionable_events * 7.5 + recent_7d_events * 3.0
+        )
         trend_pts = min(18.0, best_r2 * 18.0)
 
-        # Favor bullish continuation RSI (48-72); penalize >82 overbought stretch
         if 50.0 <= latest_rsi <= 72.0:
             rsi_pts = 14.0
         elif 42.0 <= latest_rsi < 50.0 or 72.0 < latest_rsi <= 80.0:
@@ -1161,30 +1340,13 @@ def _build_four_week_analytics(
         vol_signal = max(best_rvol / 2.0, vol_ratio_1w / 1.5)
         vol_pts = min(10.0, max(0.0, vol_signal * 6.0))
         liq_pts = min(6.0, (turnover_val / max_turnover) * 6.0)
-
-        total_score = round(
-            confluence_pts + action_pts + trend_pts + rsi_pts + vol_pts + liq_pts, 1
+        pre_score = round(
+            confluence_pts + action_pts + trend_pts + rsi_pts + vol_pts + liq_pts,
+            1,
         )
 
-        reasons = []
-        if cat_count >= 2:
-            reasons.append(f"{cat_count} categories ({', '.join(cat_list[:3])})")
-        else:
-            reasons.append(f"{cat_list[0]}")
-        if actionable_events > 0:
-            reasons.append(f"{actionable_events} actionable setup(s)")
-        if recent_7d_events > 0:
-            reasons.append(f"{recent_7d_events} alert(s) in last 7d")
-        if best_r2 >= 0.4:
-            reasons.append(f"smooth trend R² {best_r2:.2f}")
-        if 50.0 <= latest_rsi <= 72.0:
-            reasons.append(f"healthy momentum RSI {latest_rsi:.0f}")
-        if best_rvol >= 1.5 or vol_ratio_1w >= 1.3:
-            spike_txt = f"RVOL {best_rvol:.2f}x" if best_rvol >= 1.5 else f"Vol {vol_ratio_1w:.2f}x 1W avg"
-            reasons.append(spike_txt)
-
-        scored_rows.append({
-            "Score": total_score,
+        base_candidates.append({
+            "Pre_Score": pre_score,
             "Symbol": sym,
             "Chart": _build_tv_link(sym),
             "Categories_Count": cat_count,
@@ -1196,32 +1358,154 @@ def _build_four_week_analytics(
             "Best_R2": round(best_r2, 2),
             "Latest_RSI": round(latest_rsi, 1),
             "Best_RVOL": round(best_rvol, 2),
+            "Vol_Ratio_1W": round(vol_ratio_1w, 2),
             "LTP": round(ltp_val, 2),
             "SL": round(sl_val, 2),
             "Risk_Pct": round(risk_pct_val, 1),
             "Turnover_Cr": round(turnover_val, 1),
             "Latest_Date": str(latest["Date"]),
-            "Rationale": " • ".join(reasons),
+            "Latest_Action": str(latest["Action"]),
         })
 
-    ranked_df = pd.DataFrame(scored_rows).sort_values(
-        by=["Score", "Categories_Count", "Actionable_4W", "Events_4W"],
-        ascending=[False, False, False, False],
-    ).reset_index(drop=True)
+    base_candidates.sort(
+        key=lambda x: (
+            x["Pre_Score"],
+            x["Categories_Count"],
+            x["Actionable_4W"],
+            x["Events_4W"],
+        ),
+        reverse=True,
+    )
 
-    multi_cat_stocks = int((ranked_df["Categories_Count"] >= 2).sum())
+    top_for_ai = base_candidates[:12]
+    ai_eval_map, ai_status_msg = _call_gemini_scrutiny_cached(
+        window_start_str,
+        window_end_str,
+        json.dumps(top_for_ai, ensure_ascii=False),
+    )
+
+    final_rows = []
+    for cand in top_for_ai:
+        sym = cand["Symbol"]
+        ai_info = ai_eval_map.get(sym)
+
+        # Deterministic scrutiny checks as baseline & fallback
+        det_trend = "PASS" if (cand["Best_R2"] >= 0.35 or cand["Categories_Count"] >= 2) else "WEAK"
+        det_mom = "PASS" if (48.0 <= cand["Latest_RSI"] <= 76.0) else ("HIGH" if cand["Latest_RSI"] > 76.0 else "SOFT")
+        det_risk = "PASS" if (cand["Risk_Pct"] == 0.0 or cand["Risk_Pct"] <= 6.5) else "HIGH_RISK"
+
+        if ai_info:
+            verdict = ai_info["verdict"]
+            score = round(ai_info["ai_score"], 1) if ai_info["ai_score"] > 0 else cand["Pre_Score"]
+            if ai_info["is_gemini_winner"]:
+                score = max(score, 90.0)
+            trend_chk = ai_info["trend_check"]
+            mom_chk = ai_info["momentum_check"]
+            risk_chk = ai_info["risk_check"]
+            rationale = ai_info["rationale"] or f"AI scrutinized across {cand['Categories']}."
+            is_winner_flag = ai_info["is_gemini_winner"]
+        else:
+            if det_risk == "HIGH_RISK" or det_mom == "HIGH":
+                verdict = "WATCH"
+            elif cand["Actionable_4W"] > 0 and (cand["Categories_Count"] >= 2 or cand["Pre_Score"] >= 45.0):
+                verdict = "QUALIFIED"
+            else:
+                verdict = "WATCH"
+            score = cand["Pre_Score"]
+            trend_chk = det_trend
+            mom_chk = det_mom
+            risk_chk = det_risk
+            rationale = (
+                f"Active in {cand['Categories']} ({cand['Events_4W']} alerts, "
+                f"{cand['Actionable_4W']} actionable, RSI {cand['Latest_RSI']:.0f})."
+            )
+            is_winner_flag = False
+
+        final_rows.append({
+            "Verdict": verdict,
+            "AI_Score": score,
+            "Symbol": sym,
+            "Chart": cand["Chart"],
+            "Trend": trend_chk,
+            "Momentum": mom_chk,
+            "Risk_Check": risk_chk,
+            "Categories_Count": cand["Categories_Count"],
+            "Categories": cand["Categories"],
+            "Events_4W": cand["Events_4W"],
+            "Actionable_4W": cand["Actionable_4W"],
+            "Last_7D_Hits": cand["Last_7D_Hits"],
+            "Best_R2": cand["Best_R2"],
+            "Latest_RSI": cand["Latest_RSI"],
+            "Best_RVOL": cand["Best_RVOL"],
+            "LTP": cand["LTP"],
+            "SL": cand["SL"],
+            "Risk_Pct": cand["Risk_Pct"],
+            "Turnover_Cr": cand["Turnover_Cr"],
+            "Latest_Date": cand["Latest_Date"],
+            "Rationale": rationale,
+            "_is_gemini_winner": is_winner_flag,
+        })
+
+    verdict_rank = {"QUALIFIED": 2, "WATCH": 1, "REJECT": 0}
+    scrutinized_df = pd.DataFrame(final_rows).sort_values(
+        by=[
+            "_is_gemini_winner",
+            "AI_Score",
+            "Categories_Count",
+            "Actionable_4W",
+        ],
+        key=lambda col: (
+            col.map(lambda v: verdict_rank.get(v, 0)) if col.name == "Verdict" else col
+        )
+        if False
+        else col,
+        ascending=[False, False, False, False],
+    )
+    scrutinized_df["_v_rank"] = scrutinized_df["Verdict"].map(
+        lambda v: verdict_rank.get(str(v).upper(), 0)
+    )
+    scrutinized_df = (
+        scrutinized_df.sort_values(
+            by=[
+                "_is_gemini_winner",
+                "_v_rank",
+                "AI_Score",
+                "Categories_Count",
+                "Actionable_4W",
+            ],
+            ascending=[False, False, False, False, False],
+        )
+        .drop(columns=["_v_rank"])
+        .reset_index(drop=True)
+    )
+
+    qualified_df = scrutinized_df[
+        scrutinized_df["Verdict"].str.upper() == "QUALIFIED"
+    ].reset_index(drop=True)
+    winning_pick = (
+        qualified_df.iloc[0]
+        if not qualified_df.empty
+        else scrutinized_df.iloc[0]
+    )
+
+    multi_cat_stocks = int(
+        (pd.Series([c["Categories_Count"] for c in base_candidates]) >= 2).sum()
+    )
 
     return {
         "empty": False,
-        "window_start": cutoff_date.strftime("%Y-%m-%d"),
-        "window_end": anchor_date.strftime("%Y-%m-%d"),
+        "window_start": window_start_str,
+        "window_end": window_end_str,
         "total_signals_4w": int(len(w4_df)),
         "unique_symbols_4w": int(w4_df["Symbol"].nunique()),
         "categories_4w": int(w4_df["Category"].nunique()),
         "multi_cat_stocks_4w": multi_cat_stocks,
+        "qualified_count": int(len(qualified_df)),
+        "ai_status_msg": ai_status_msg,
         "cat_summary_df": cat_summary_df,
         "week_summary_df": week_summary_df,
-        "ranked_df": ranked_df,
+        "scrutinized_df": scrutinized_df,
+        "winning_pick": winning_pick,
     }
 
 
@@ -2139,11 +2423,11 @@ with tab_notes:
                 )
 
 with tab_analytics:
-    st.markdown("### 📈 4-Week Cross-Category Analytics & Upside Pick")
-    a_opt1, a_opt2 = st.columns([3, 1])
+    st.markdown("### 🤖 Gemini AI Scrutiny & 4-Week Upside Recommendation")
+    a_opt1, a_opt2, a_opt3 = st.columns([2.2, 0.9, 0.9])
     with a_opt1:
         st.caption(
-            "Analyzes all signals and live categories across a rolling 4-week (28-day) window to surface multi-category confluence, weekly momentum, and top near-term upside candidates."
+            "Scrutinizes 4-week signals across categories via Gemini AI for trend, momentum, and risk quality before picking the top near-term upside stock."
         )
     with a_opt2:
         exclude_bp = st.checkbox(
@@ -2151,34 +2435,42 @@ with tab_analytics:
             value=True,
             key="analytics_exclude_bank_psu",
         )
+    with a_opt3:
+        show_all_scrutinized = st.checkbox(
+            "Show Watch / Reject Too",
+            value=True,
+            key="analytics_show_all_scrutinized",
+        )
 
-    analytics_res = _build_four_week_analytics(
+    analytics_res = _build_four_week_ai_analytics(
         df_all, df_live_all, exclude_bank_psu=exclude_bp
     )
 
     if analytics_res.get("empty"):
-        st.info("No signal data available in the 4-week window for analytics.")
+        st.info("No signal data available in the 4-week window for AI scrutiny.")
     else:
         st.caption(
-            f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}`"
+            f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | {analytics_res['ai_status_msg']}"
         )
 
         ak1, ak2, ak3, ak4 = st.columns(4)
         ak1.metric("4W Total Signals", analytics_res["total_signals_4w"])
         ak2.metric("4W Unique Stocks", analytics_res["unique_symbols_4w"])
         ak3.metric("Categories Analyzed", analytics_res["categories_4w"])
-        ak4.metric("Multi-Category Stocks", analytics_res["multi_cat_stocks_4w"])
+        ak4.metric("AI Qualified Stocks", analytics_res["qualified_count"])
 
-        ranked_df = analytics_res["ranked_df"]
-        winner = ranked_df.iloc[0]
-
+        winner = analytics_res["winning_pick"]
         with st.container(border=True):
             w_left, w_right = st.columns([3.6, 1.4])
             with w_left:
                 st.markdown(
-                    f"#### 🏆 Top Immediate-Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — Score `{winner['Score']}/100`"
+                    f"#### 🏆 AI Recommended Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — `{winner['Verdict']}` (`{winner['AI_Score']}/100`)"
                 )
-                meta_bits = [f"Categories: **{winner['Categories']}**"]
+                meta_bits = [
+                    f"Trend: **{winner['Trend']}**",
+                    f"Momentum: **{winner['Momentum']}**",
+                    f"Risk: **{winner['Risk_Check']}**",
+                ]
                 if winner["LTP"] > 0:
                     meta_bits.append(f"LTP: **₹{winner['LTP']:,.2f}**")
                 if winner["SL"] > 0:
@@ -2187,13 +2479,9 @@ with tab_analytics:
                     )
                 if winner["Latest_RSI"] > 0:
                     meta_bits.append(f"RSI: **{winner['Latest_RSI']:.0f}**")
-                if winner["Turnover_Cr"] > 0:
-                    meta_bits.append(f"Turnover: **₹{winner['Turnover_Cr']:,.1f} Cr**")
                 st.markdown(" | ".join(meta_bits))
-                st.caption(f"**Why it stands out:** {winner['Rationale']}")
-                st.caption(
-                    "Note: Quantitative signal ranking is based on historical sheet metrics and momentum/confluence heuristics—confirm price action, volume, and risk sizing before entry."
-                )
+                st.caption(f"**Categories:** {winner['Categories']}")
+                st.caption(f"**AI Scrutiny Rationale:** {winner['Rationale']}")
             with w_right:
                 is_win_watched = winner["Symbol"] in st.session_state.watchlist
                 if st.button(
@@ -2209,44 +2497,54 @@ with tab_analytics:
                     save_watchlist_synced(st.session_state.watchlist)
                     st.rerun()
 
-        st.markdown("#### 🥇 Top 10 Ranked Stocks (4-Week Upside Score)")
-        top10_df = ranked_df.head(10)[
-            [
-                "Score",
-                "Symbol",
-                "Chart",
-                "Categories_Count",
-                "Categories",
-                "Events_4W",
-                "Actionable_4W",
-                "Last_7D_Hits",
-                "Best_R2",
-                "Latest_RSI",
-                "Best_RVOL",
-                "LTP",
-                "SL",
-                "Turnover_Cr",
-                "Latest_Date",
-            ]
-        ].copy()
+        st.markdown("#### 🔍 AI Scrutinized Candidates (4-Week Pool)")
+        scr_df = analytics_res["scrutinized_df"].copy()
+        if not show_all_scrutinized:
+            qualified_only = scr_df[scr_df["Verdict"].str.upper() == "QUALIFIED"]
+            if not qualified_only.empty:
+                scr_df = qualified_only
+
+        scr_display_cols = [
+            "Verdict",
+            "AI_Score",
+            "Symbol",
+            "Chart",
+            "Trend",
+            "Momentum",
+            "Risk_Check",
+            "Categories_Count",
+            "Categories",
+            "Events_4W",
+            "Actionable_4W",
+            "Best_R2",
+            "Latest_RSI",
+            "Best_RVOL",
+            "LTP",
+            "SL",
+            "Turnover_Cr",
+            "Rationale",
+        ]
         st.dataframe(
-            top10_df,
+            scr_df[scr_display_cols],
             column_config={
-                "Score": st.column_config.NumberColumn("Score", format="%.1f"),
+                "Verdict": st.column_config.TextColumn("Verdict"),
+                "AI_Score": st.column_config.NumberColumn("AI Score", format="%.1f"),
                 "Symbol": st.column_config.TextColumn("Symbol"),
                 "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                "Trend": st.column_config.TextColumn("Trend"),
+                "Momentum": st.column_config.TextColumn("Momentum"),
+                "Risk_Check": st.column_config.TextColumn("Risk"),
                 "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
                 "Categories": st.column_config.TextColumn("Categories"),
                 "Events_4W": st.column_config.NumberColumn("4W Alerts", format="%d"),
                 "Actionable_4W": st.column_config.NumberColumn("Actionable", format="%d"),
-                "Last_7D_Hits": st.column_config.NumberColumn("Last 7d", format="%d"),
                 "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
                 "Latest_RSI": st.column_config.NumberColumn("RSI", format="%.1f"),
                 "Best_RVOL": st.column_config.NumberColumn("Best RVOL", format="%.2fx"),
                 "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
                 "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
                 "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
-                "Latest_Date": st.column_config.TextColumn("Latest Date"),
+                "Rationale": st.column_config.TextColumn("AI Rationale"),
             },
             hide_index=True,
             use_container_width=True,
