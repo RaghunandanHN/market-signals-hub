@@ -166,18 +166,11 @@ GOOGLE_SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "")
 SERVICE_ACCOUNT_FILE = os.getenv("SERVICE_ACCOUNT_FILE", "service_account.json")
 TRADINGVIEW_LAYOUT_ID = os.getenv("TRADINGVIEW_LAYOUT_ID", "qQrGXVOL")
 
-GEMINI_KEYS = [
-    "AIzaSyDBcMUfIPQre2YRs5yioU-99ptbnn29V1k",
-    "AIzaSyBRjenCXtOZuV6aapfGDrUB2Gsz5LofC1M",
-    "AIzaSyB6_AadZgNhqNwAws1t1xYhlq5nJP8vkmw",
-    "AIzaSyC-8d3GO9UusoitmGKuKYHM1wWlyp0b3zs",
-    "AIzaSyB97D8fO9ua4M-ODOxG6mNw2x6z7wjo8Bs",
-    "AIzaSyACN1db7fSuxEsBaMpCDhBUI43Opr6lcJM",
-]
-
 WATCHLIST_TAB_NAME = "Watchlist"
 NOTES_TAB_NAME = "Notes"
 AI_SNAPSHOTS_TAB_NAME = "AI_Snapshots"
+CONFIG_TAB_NAME = "Config"
+CONFIG_HEADERS = ["Key_Name", "Key_Value", "Updated_At"]
 
 AI_SNAPSHOT_HEADERS = [
     "Snapshot_Date",
@@ -320,7 +313,7 @@ EXCLUDED_BANK_PSU_SYMBOLS = {
 
 
 # -----------------------------------------------------------------------------
-# 1. PERSISTENT WATCHLIST, NOTES, AI SNAPSHOTS & FILTER PREFERENCES HELPERS
+# 1. PERSISTENT WATCHLIST, NOTES, AI SNAPSHOTS, CONFIG KEYS & PREFERENCES
 # -----------------------------------------------------------------------------
 def load_json_store(filepath: str, default):
     if not os.path.exists(filepath):
@@ -374,6 +367,60 @@ def _get_or_create_worksheet(sh, tab_name: str, headers: list[str], rows: int = 
         ws = sh.add_worksheet(title=tab_name, rows=rows, cols=max(len(headers), 4))
         ws.update([headers], value_input_option="USER_ENTERED")
     return ws
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _fetch_gemini_keys_from_sheet(
+    sheet_name: str, sheet_id: str, sa_file: str
+) -> tuple[list[str], str | None]:
+    gc = _get_gspread_client(sa_file)
+    if gc is None:
+        return [], "Google Sheets credentials not configured for 'Config' tab."
+    try:
+        sh = (
+            gc.open_by_key(sheet_id.strip())
+            if sheet_id and sheet_id.strip()
+            else gc.open(sheet_name)
+        )
+        ws = _get_or_create_worksheet(sh, CONFIG_TAB_NAME, CONFIG_HEADERS, rows=100)
+        all_values = ws.get_all_values()
+        if not all_values:
+            return [], f"'{CONFIG_TAB_NAME}' tab is empty."
+
+        keys: list[str] = []
+        headers_row = [str(h).strip().lower() for h in all_values[0]]
+        preferred_idx = [
+            idx
+            for idx, h in enumerate(headers_row)
+            if any(token in h for token in ["key_value", "value", "api_key", "gemini", "key"])
+            and "name" not in h
+        ]
+
+        for row in all_values[1:]:
+            if not row:
+                continue
+            ordered_cells = [row[i] for i in preferred_idx if i < len(row)] + [
+                cell for idx, cell in enumerate(row) if idx not in preferred_idx
+            ]
+            for cell in ordered_cells:
+                token = str(cell or "").strip()
+                if token.startswith("AIza") and len(token) >= 25 and token not in keys:
+                    keys.append(token)
+
+        if not keys:
+            return (
+                [],
+                f"No Gemini API keys found in '{CONFIG_TAB_NAME}' tab (add rows with Key_Name and Key_Value).",
+            )
+        return keys, None
+    except Exception as exc:
+        return [], f"Unable to read '{CONFIG_TAB_NAME}' tab: {exc}"
+
+
+def load_gemini_keys_synced() -> tuple[list[str], str | None]:
+    return _fetch_gemini_keys_from_sheet(
+        GOOGLE_SHEET_NAME, GOOGLE_SHEET_ID, SERVICE_ACCOUNT_FILE
+    )
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -763,23 +810,6 @@ def _normalize_signals(raw_df: pd.DataFrame) -> pd.DataFrame:
         lambda sym: f"https://www.tradingview.com/chart/{TRADINGVIEW_LAYOUT_ID}/?symbol=NSE:{sym}&interval=D"
     )
     return df
-
-
-def _get_gspread_client(sa_file: str):
-    if os.path.exists(sa_file):
-        return gspread.service_account(filename=sa_file)
-    try:
-        if "gcp_service_account" in st.secrets:
-            return gspread.service_account_from_dict(
-                dict(st.secrets["gcp_service_account"])
-            )
-        if "service_account" in st.secrets:
-            return gspread.service_account_from_dict(
-                dict(st.secrets["service_account"])
-            )
-    except Exception:
-        pass
-    return None
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -1268,12 +1298,15 @@ def _fetch_nse_live_metrics_urllib(
 
 @st.cache_data(ttl=900, show_spinner=False)
 def _call_gemini_scrutiny_cached(
+    gemini_keys_tuple: tuple[str, ...],
+    config_err: str | None,
     window_start: str,
     window_end: str,
     candidates_json: str,
 ) -> tuple[dict[str, dict], str, bool, str]:
-    if not GEMINI_KEYS:
-        return {}, "No Gemini API keys configured.", False, "Local Fallback"
+    if not gemini_keys_tuple:
+        reason = config_err or f"No Gemini API keys configured in '{CONFIG_TAB_NAME}' tab."
+        return {}, f"Deterministic fallback active — {reason}", False, "Deterministic Fallback"
 
     prompt = (
         "You are a strict institutional Indian NSE swing-trading risk & setup auditor.\n"
@@ -1315,10 +1348,10 @@ def _call_gemini_scrutiny_cached(
     body_bytes = json.dumps(payload).encode("utf-8")
     error_log: list[str] = []
 
-    for key_idx, api_key in enumerate(GEMINI_KEYS, start=1):
+    for key_idx, api_key in enumerate(gemini_keys_tuple, start=1):
         clean_key = str(api_key or "").strip()
         if not clean_key:
-            error_log.append(f"Key#{key_idx}: empty")
+            error_log.append(f"ConfigKey#{key_idx}: empty")
             continue
         for model_name in models:
             url = (
@@ -1366,11 +1399,11 @@ def _call_gemini_scrutiny_cached(
                     if eval_map:
                         return (
                             eval_map,
-                            f"Verified Gemini AI scrutiny via Key #{key_idx} ({model_name}).",
+                            f"Verified Gemini AI scrutiny via Config Key #{key_idx} ({model_name}).",
                             True,
                             model_name,
                         )
-                error_log.append(f"Key#{key_idx}/{model_name}: invalid or empty JSON")
+                error_log.append(f"ConfigKey#{key_idx}/{model_name}: invalid or empty JSON")
             except urllib.error.HTTPError as http_err:
                 detail = ""
                 try:
@@ -1383,12 +1416,11 @@ def _call_gemini_scrutiny_cached(
                 except Exception:
                     detail = str(http_err.reason or "")[:120]
                 error_log.append(
-                    f"Key#{key_idx}/{model_name} HTTP {http_err.code}: {detail}"
+                    f"ConfigKey#{key_idx}/{model_name} HTTP {http_err.code}: {detail}"
                 )
             except Exception as exc:
-                error_log.append(f"Key#{key_idx}/{model_name}: {exc}")
+                error_log.append(f"ConfigKey#{key_idx}/{model_name}: {exc}")
 
-    # Deduplicate identical error messages so the banner stays crisp and readable
     unique_errs = list(dict.fromkeys(error_log))
     summary_err = " | ".join(unique_errs[:4])
     if len(unique_errs) > 4:
@@ -1815,7 +1847,10 @@ def _build_four_week_ai_analytics(
             "_pre_score": c["Pre_Score"],
         })
 
+    sheet_gemini_keys, config_key_err = load_gemini_keys_synced()
     ai_eval_map, ai_status_msg, ai_verified, ai_model_used = _call_gemini_scrutiny_cached(
+        tuple(sheet_gemini_keys),
+        config_key_err,
         window_start_str,
         window_end_str,
         json.dumps(enriched_candidates, ensure_ascii=False),
@@ -2928,6 +2963,7 @@ with tab_analytics:
             use_container_width=True,
             key="btn_rerun_gemini_scrutiny",
         ):
+            _fetch_gemini_keys_from_sheet.clear()
             _call_gemini_scrutiny_cached.clear()
             _fetch_nse_live_metrics_urllib.clear()
             st.session_state["force_save_ai_snapshot"] = True
