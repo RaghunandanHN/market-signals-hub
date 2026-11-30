@@ -8,6 +8,11 @@ import gspread
 import pandas as pd
 import streamlit as st
 
+try:
+    import yfinance as yf  # type: ignore
+except Exception:
+    yf = None
+
 st.set_page_config(
     page_title="Market Signals Hub",
     page_icon="📊",
@@ -943,7 +948,7 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
 
 
 # -----------------------------------------------------------------------------
-# 2B. GEMINI AI SCRUTINY & 4-WEEK ANALYTICS ENGINE
+# 2B. GEMINI AI SCRUTINY, YFINANCE CHECK & 4-WEEK ANALYTICS ENGINE
 # -----------------------------------------------------------------------------
 def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
     s_up = str(sym or "").upper().strip()
@@ -976,14 +981,42 @@ def _extract_json_block(raw_text: str) -> dict | None:
     return None
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def _fetch_yf_trend_snapshot(symbols_tuple: tuple[str, ...]) -> dict[str, str]:
+    if yf is None or not symbols_tuple:
+        return {}
+    snapshots: dict[str, str] = {}
+    for sym in symbols_tuple[:12]:
+        ticker_str = f"{sym}.NS" if not sym.endswith(".NS") else sym
+        try:
+            hist = yf.Ticker(ticker_str).history(period="2mo", interval="1d")
+            if hist is None or hist.empty or "Close" not in hist.columns:
+                continue
+            closes = hist["Close"].dropna()
+            if len(closes) < 5:
+                continue
+            last_px = float(closes.iloc[-1])
+            dma20 = float(closes.tail(20).mean())
+            ret5d = (
+                ((last_px - float(closes.iloc[-6])) / float(closes.iloc[-6])) * 100.0
+                if len(closes) >= 6 and float(closes.iloc[-6]) > 0
+                else 0.0
+            )
+            above20 = "Above20DMA" if last_px >= dma20 else "Below20DMA"
+            snapshots[sym] = f"{above20},5d:{ret5d:+.1f}%"
+        except Exception:
+            continue
+    return snapshots
+
+
 @st.cache_data(ttl=900, show_spinner=False)
 def _call_gemini_scrutiny_cached(
     window_start: str,
     window_end: str,
     candidates_json: str,
-) -> tuple[dict[str, dict], str | None]:
+) -> tuple[dict[str, dict], str, bool]:
     if not GEMINI_KEYS:
-        return {}, "No Gemini API keys configured."
+        return {}, "No Gemini API keys configured.", False
 
     prompt = (
         "You are an institutional Indian equity swing-trading & quantitative risk analyst.\n"
@@ -994,7 +1027,7 @@ def _call_gemini_scrutiny_cached(
         "- Favor multi-category/multi-strategy confluence, actionable setups (Ready/Breakout/Reclaim/Confirm), "
         "smooth trends (higher R2), healthy momentum (RSI roughly 50-72, penalizing extreme >82 overbought stretch), "
         "strong liquidity/turnover, and controlled stop-loss risk.\n"
-        "- Reject or mark WATCH if risk is excessive, RSI is overextended, or signals are weak/stale.\n"
+        "- Penalize or mark WATCH if SL is missing (0.0), risk is high, or RSI is overextended.\n"
         "Return ONLY valid JSON with this exact structure:\n"
         "{\n"
         '  "top_winner_symbol": "SYMBOL",\n'
@@ -1013,7 +1046,7 @@ def _call_gemini_scrutiny_cached(
         f"Candidates:\n{candidates_json}"
     )
 
-    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -1074,20 +1107,21 @@ def _call_gemini_scrutiny_cached(
                     if eval_map:
                         return (
                             eval_map,
-                            f"Gemini AI scrutiny completed via Key #{key_idx} ({model_name}).",
+                            f"Verified Gemini AI scrutiny via Key #{key_idx} ({model_name}).",
+                            True,
                         )
-                last_err = f"Key #{key_idx} ({model_name}) returned unexpected JSON format."
+                last_err = f"Key #{key_idx} ({model_name}) returned non-JSON or empty evaluations."
             except urllib.error.HTTPError as http_err:
                 detail = ""
                 try:
-                    detail = http_err.read().decode("utf-8")[:160]
+                    detail = http_err.read().decode("utf-8")[:140]
                 except Exception:
                     pass
                 last_err = f"Key #{key_idx} ({model_name}) HTTP {http_err.code}: {detail}"
             except Exception as exc:
                 last_err = f"Key #{key_idx} ({model_name}) error: {exc}"
 
-    return {}, f"Gemini AI fallback active ({last_err or 'all keys exhausted'})."
+    return {}, f"Local Fallback active ({last_err or 'Gemini API unreachable'}). Using deterministic scrutiny.", False
 
 
 def _build_four_week_ai_analytics(
@@ -1270,7 +1304,6 @@ def _build_four_week_ai_analytics(
             columns=["Week", "Signals", "Unique_Stocks", "Categories"]
         )
 
-    # Pre-screen & rank candidates for Gemini scrutiny
     max_cat_count = max(1, int(w4_df["Category"].nunique()))
     max_turnover = max(1.0, float(w4_df["Turnover"].max()))
 
@@ -1378,36 +1411,66 @@ def _build_four_week_ai_analytics(
     )
 
     top_for_ai = base_candidates[:12]
-    ai_eval_map, ai_status_msg = _call_gemini_scrutiny_cached(
+    yf_snap_map = _fetch_yf_trend_snapshot(
+        tuple(c["Symbol"] for c in top_for_ai)
+    )
+    enriched_for_ai = [
+        {**c, "YF_Snapshot": yf_snap_map.get(c["Symbol"], "N/A")}
+        for c in top_for_ai
+    ]
+
+    ai_eval_map, ai_status_msg, ai_verified = _call_gemini_scrutiny_cached(
         window_start_str,
         window_end_str,
-        json.dumps(top_for_ai, ensure_ascii=False),
+        json.dumps(enriched_for_ai, ensure_ascii=False),
     )
 
     final_rows = []
-    for cand in top_for_ai:
+    for cand in enriched_for_ai:
         sym = cand["Symbol"]
         ai_info = ai_eval_map.get(sym)
 
-        # Deterministic scrutiny checks as baseline & fallback
-        det_trend = "PASS" if (cand["Best_R2"] >= 0.35 or cand["Categories_Count"] >= 2) else "WEAK"
-        det_mom = "PASS" if (48.0 <= cand["Latest_RSI"] <= 76.0) else ("HIGH" if cand["Latest_RSI"] > 76.0 else "SOFT")
-        det_risk = "PASS" if (cand["Risk_Pct"] == 0.0 or cand["Risk_Pct"] <= 6.5) else "HIGH_RISK"
+        has_valid_sl = (cand["SL"] > 0.0 and cand["SL"] < cand["LTP"]) or (
+            0.0 < cand["Risk_Pct"] <= 6.5
+        )
+        det_trend = (
+            "PASS"
+            if (cand["Best_R2"] >= 0.35 or cand["Categories_Count"] >= 2)
+            else "WEAK"
+        )
+        det_mom = (
+            "PASS"
+            if (48.0 <= cand["Latest_RSI"] <= 76.0)
+            else ("HIGH" if cand["Latest_RSI"] > 76.0 else "SOFT")
+        )
+        det_risk = "PASS" if has_valid_sl else ("NO_SL" if cand["SL"] == 0.0 else "HIGH_RISK")
 
         if ai_info:
             verdict = ai_info["verdict"]
-            score = round(ai_info["ai_score"], 1) if ai_info["ai_score"] > 0 else cand["Pre_Score"]
+            score = (
+                round(ai_info["ai_score"], 1)
+                if ai_info["ai_score"] > 0
+                else cand["Pre_Score"]
+            )
             if ai_info["is_gemini_winner"]:
                 score = max(score, 90.0)
             trend_chk = ai_info["trend_check"]
             mom_chk = ai_info["momentum_check"]
             risk_chk = ai_info["risk_check"]
-            rationale = ai_info["rationale"] or f"AI scrutinized across {cand['Categories']}."
+            rationale = (
+                ai_info["rationale"]
+                or f"Gemini AI evaluated across {cand['Categories']}."
+            )
             is_winner_flag = ai_info["is_gemini_winner"]
+            ai_source_label = "Gemini AI"
         else:
             if det_risk == "HIGH_RISK" or det_mom == "HIGH":
                 verdict = "WATCH"
-            elif cand["Actionable_4W"] > 0 and (cand["Categories_Count"] >= 2 or cand["Pre_Score"] >= 45.0):
+            elif (
+                cand["Actionable_4W"] > 0
+                and has_valid_sl
+                and (cand["Categories_Count"] >= 2 or cand["Pre_Score"] >= 45.0)
+            ):
                 verdict = "QUALIFIED"
             else:
                 verdict = "WATCH"
@@ -1416,12 +1479,14 @@ def _build_four_week_ai_analytics(
             mom_chk = det_mom
             risk_chk = det_risk
             rationale = (
-                f"Active in {cand['Categories']} ({cand['Events_4W']} alerts, "
-                f"{cand['Actionable_4W']} actionable, RSI {cand['Latest_RSI']:.0f})."
+                f"Rule check: {cand['Categories']} ({cand['Events_4W']} alerts, "
+                f"{cand['Actionable_4W']} actionable, RSI {cand['Latest_RSI']:.0f}, {cand['YF_Snapshot']})."
             )
             is_winner_flag = False
+            ai_source_label = "Local Fallback"
 
         final_rows.append({
+            "AI_Source": ai_source_label,
             "Verdict": verdict,
             "AI_Score": score,
             "Symbol": sym,
@@ -1429,64 +1494,49 @@ def _build_four_week_ai_analytics(
             "Trend": trend_chk,
             "Momentum": mom_chk,
             "Risk_Check": risk_chk,
+            "YF_Trend": cand["YF_Snapshot"],
             "Categories_Count": cand["Categories_Count"],
             "Categories": cand["Categories"],
             "Events_4W": cand["Events_4W"],
             "Actionable_4W": cand["Actionable_4W"],
-            "Last_7D_Hits": cand["Last_7D_Hits"],
             "Best_R2": cand["Best_R2"],
             "Latest_RSI": cand["Latest_RSI"],
             "Best_RVOL": cand["Best_RVOL"],
             "LTP": cand["LTP"],
             "SL": cand["SL"],
-            "Risk_Pct": cand["Risk_Pct"],
             "Turnover_Cr": cand["Turnover_Cr"],
-            "Latest_Date": cand["Latest_Date"],
             "Rationale": rationale,
             "_is_gemini_winner": is_winner_flag,
         })
 
-    verdict_rank = {"QUALIFIED": 2, "WATCH": 1, "REJECT": 0}
-    scrutinized_df = pd.DataFrame(final_rows).sort_values(
-        by=[
-            "_is_gemini_winner",
-            "AI_Score",
-            "Categories_Count",
-            "Actionable_4W",
-        ],
-        key=lambda col: (
-            col.map(lambda v: verdict_rank.get(v, 0)) if col.name == "Verdict" else col
-        )
-        if False
-        else col,
-        ascending=[False, False, False, False],
-    )
-    scrutinized_df["_v_rank"] = scrutinized_df["Verdict"].map(
-        lambda v: verdict_rank.get(str(v).upper(), 0)
-    )
     scrutinized_df = (
-        scrutinized_df.sort_values(
+        pd.DataFrame(final_rows)
+        .sort_values(
             by=[
                 "_is_gemini_winner",
-                "_v_rank",
                 "AI_Score",
-                "Categories_Count",
                 "Actionable_4W",
+                "Categories_Count",
             ],
-            ascending=[False, False, False, False, False],
+            ascending=[False, False, False, False],
         )
-        .drop(columns=["_v_rank"])
         .reset_index(drop=True)
     )
 
-    qualified_df = scrutinized_df[
+    # Prefer highest-scoring QUALIFIED setup with a defined stop loss; fallback to top row
+    qualified_with_sl = scrutinized_df[
+        (scrutinized_df["Verdict"].str.upper() == "QUALIFIED")
+        & (scrutinized_df["SL"] > 0.0)
+    ]
+    qualified_any = scrutinized_df[
         scrutinized_df["Verdict"].str.upper() == "QUALIFIED"
-    ].reset_index(drop=True)
-    winning_pick = (
-        qualified_df.iloc[0]
-        if not qualified_df.empty
-        else scrutinized_df.iloc[0]
-    )
+    ]
+    if not qualified_with_sl.empty:
+        winning_pick = qualified_with_sl.iloc[0]
+    elif not qualified_any.empty:
+        winning_pick = qualified_any.iloc[0]
+    else:
+        winning_pick = scrutinized_df.iloc[0]
 
     multi_cat_stocks = int(
         (pd.Series([c["Categories_Count"] for c in base_candidates]) >= 2).sum()
@@ -1500,8 +1550,9 @@ def _build_four_week_ai_analytics(
         "unique_symbols_4w": int(w4_df["Symbol"].nunique()),
         "categories_4w": int(w4_df["Category"].nunique()),
         "multi_cat_stocks_4w": multi_cat_stocks,
-        "qualified_count": int(len(qualified_df)),
+        "qualified_count": int(len(qualified_any)),
         "ai_status_msg": ai_status_msg,
+        "ai_verified": ai_verified,
         "cat_summary_df": cat_summary_df,
         "week_summary_df": week_summary_df,
         "scrutinized_df": scrutinized_df,
@@ -2424,10 +2475,10 @@ with tab_notes:
 
 with tab_analytics:
     st.markdown("### 🤖 Gemini AI Scrutiny & 4-Week Upside Recommendation")
-    a_opt1, a_opt2, a_opt3 = st.columns([2.2, 0.9, 0.9])
+    a_opt1, a_opt2, a_opt3, a_opt4 = st.columns([2.0, 0.85, 0.85, 0.7])
     with a_opt1:
         st.caption(
-            "Scrutinizes 4-week signals across categories via Gemini AI for trend, momentum, and risk quality before picking the top near-term upside stock."
+            "Scrutinizes 4-week signals across categories using Gemini AI + technical/trend checks to pick the strongest near-term upside setup."
         )
     with a_opt2:
         exclude_bp = st.checkbox(
@@ -2441,6 +2492,15 @@ with tab_analytics:
             value=True,
             key="analytics_show_all_scrutinized",
         )
+    with a_opt4:
+        if st.button(
+            "⚡ Re-Run AI",
+            use_container_width=True,
+            key="btn_rerun_gemini_scrutiny",
+        ):
+            _call_gemini_scrutiny_cached.clear()
+            _fetch_yf_trend_snapshot.clear()
+            st.rerun()
 
     analytics_res = _build_four_week_ai_analytics(
         df_all, df_live_all, exclude_bank_psu=exclude_bp
@@ -2449,8 +2509,10 @@ with tab_analytics:
     if analytics_res.get("empty"):
         st.info("No signal data available in the 4-week window for AI scrutiny.")
     else:
+        status_prefix = "✅" if analytics_res["ai_verified"] else "⚠️"
         st.caption(
-            f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | {analytics_res['ai_status_msg']}"
+            f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | "
+            f"{status_prefix} {analytics_res['ai_status_msg']}"
         )
 
         ak1, ak2, ak3, ak4 = st.columns(4)
@@ -2464,24 +2526,24 @@ with tab_analytics:
             w_left, w_right = st.columns([3.6, 1.4])
             with w_left:
                 st.markdown(
-                    f"#### 🏆 AI Recommended Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — `{winner['Verdict']}` (`{winner['AI_Score']}/100`)"
+                    f"#### 🏆 Top Immediate-Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — `{winner['Verdict']}` (`{winner['AI_Score']}/100`) · *{winner['AI_Source']}*"
                 )
                 meta_bits = [
                     f"Trend: **{winner['Trend']}**",
                     f"Momentum: **{winner['Momentum']}**",
                     f"Risk: **{winner['Risk_Check']}**",
                 ]
+                if winner["YF_Trend"] and winner["YF_Trend"] != "N/A":
+                    meta_bits.append(f"YF: **{winner['YF_Trend']}**")
                 if winner["LTP"] > 0:
                     meta_bits.append(f"LTP: **₹{winner['LTP']:,.2f}**")
                 if winner["SL"] > 0:
-                    meta_bits.append(
-                        f"SL: **₹{winner['SL']:,.2f}** ({winner['Risk_Pct']:.1f}%)"
-                    )
+                    meta_bits.append(f"SL: **₹{winner['SL']:,.2f}**")
                 if winner["Latest_RSI"] > 0:
                     meta_bits.append(f"RSI: **{winner['Latest_RSI']:.0f}**")
                 st.markdown(" | ".join(meta_bits))
                 st.caption(f"**Categories:** {winner['Categories']}")
-                st.caption(f"**AI Scrutiny Rationale:** {winner['Rationale']}")
+                st.caption(f"**Scrutiny Rationale:** {winner['Rationale']}")
             with w_right:
                 is_win_watched = winner["Symbol"] in st.session_state.watchlist
                 if st.button(
@@ -2497,7 +2559,7 @@ with tab_analytics:
                     save_watchlist_synced(st.session_state.watchlist)
                     st.rerun()
 
-        st.markdown("#### 🔍 AI Scrutinized Candidates (4-Week Pool)")
+        st.markdown("#### 🔍 Scrutinized Candidates (4-Week Pool)")
         scr_df = analytics_res["scrutinized_df"].copy()
         if not show_all_scrutinized:
             qualified_only = scr_df[scr_df["Verdict"].str.upper() == "QUALIFIED"]
@@ -2505,6 +2567,7 @@ with tab_analytics:
                 scr_df = qualified_only
 
         scr_display_cols = [
+            "AI_Source",
             "Verdict",
             "AI_Score",
             "Symbol",
@@ -2512,6 +2575,7 @@ with tab_analytics:
             "Trend",
             "Momentum",
             "Risk_Check",
+            "YF_Trend",
             "Categories_Count",
             "Categories",
             "Events_4W",
@@ -2527,13 +2591,15 @@ with tab_analytics:
         st.dataframe(
             scr_df[scr_display_cols],
             column_config={
+                "AI_Source": st.column_config.TextColumn("Engine"),
                 "Verdict": st.column_config.TextColumn("Verdict"),
-                "AI_Score": st.column_config.NumberColumn("AI Score", format="%.1f"),
+                "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
                 "Symbol": st.column_config.TextColumn("Symbol"),
                 "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
                 "Trend": st.column_config.TextColumn("Trend"),
                 "Momentum": st.column_config.TextColumn("Momentum"),
                 "Risk_Check": st.column_config.TextColumn("Risk"),
+                "YF_Trend": st.column_config.TextColumn("YF Snapshot"),
                 "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
                 "Categories": st.column_config.TextColumn("Categories"),
                 "Events_4W": st.column_config.NumberColumn("4W Alerts", format="%d"),
@@ -2544,7 +2610,7 @@ with tab_analytics:
                 "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
                 "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
                 "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
-                "Rationale": st.column_config.TextColumn("AI Rationale"),
+                "Rationale": st.column_config.TextColumn("Scrutiny Rationale"),
             },
             hide_index=True,
             use_container_width=True,
