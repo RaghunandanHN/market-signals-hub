@@ -3,15 +3,11 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import gspread
 import pandas as pd
 import streamlit as st
-
-try:
-    import yfinance as yf  # type: ignore
-except Exception:
-    yf = None
 
 st.set_page_config(
     page_title="Market Signals Hub",
@@ -164,6 +160,7 @@ CSV_FILE = "signals_log.csv"
 WATCHLIST_FILE = "watchlist_store.json"
 NOTES_FILE = "notes_store.json"
 FILTER_PREFS_FILE = "filter_prefs_store.json"
+AI_SNAPSHOTS_FILE = "ai_snapshots_store.json"
 GOOGLE_SHEET_NAME = os.getenv("GOOGLE_SHEET_NAME", "Market_Signals")
 GOOGLE_SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "")
 SERVICE_ACCOUNT_FILE = os.getenv("SERVICE_ACCOUNT_FILE", "service_account.json")
@@ -180,6 +177,35 @@ GEMINI_KEYS = [
 
 WATCHLIST_TAB_NAME = "Watchlist"
 NOTES_TAB_NAME = "Notes"
+AI_SNAPSHOTS_TAB_NAME = "AI_Snapshots"
+
+AI_SNAPSHOT_HEADERS = [
+    "Snapshot_Date",
+    "Saved_At",
+    "Window_Range",
+    "AI_Model",
+    "Is_Winner",
+    "Verdict",
+    "AI_Score",
+    "Symbol",
+    "Trend",
+    "Momentum",
+    "Risk_Check",
+    "Live_Price",
+    "Signal_LTP",
+    "Stop_Loss",
+    "SL_Risk_Pct",
+    "Target_1_25R",
+    "Live_RSI_14",
+    "Live_RVOL_20D",
+    "ATR_14_Pct",
+    "Best_R2",
+    "Turnover_Cr",
+    "Categories",
+    "Events_4W",
+    "Actionable_4W",
+    "Rationale",
+]
 
 ALL_STRATEGIES = [
     "AVWAP Bounce",
@@ -293,7 +319,7 @@ EXCLUDED_BANK_PSU_SYMBOLS = {
 
 
 # -----------------------------------------------------------------------------
-# 1. PERSISTENT WATCHLIST, NOTES & FILTER PREFERENCES HELPERS (GOOGLE SHEETS + JSON)
+# 1. PERSISTENT WATCHLIST, NOTES, AI SNAPSHOTS & FILTER PREFERENCES HELPERS
 # -----------------------------------------------------------------------------
 def load_json_store(filepath: str, default):
     if not os.path.exists(filepath):
@@ -340,7 +366,7 @@ def _open_spreadsheet(gc):
     )
 
 
-def _get_or_create_worksheet(sh, tab_name: str, headers: list[str], rows: int = 200):
+def _get_or_create_worksheet(sh, tab_name: str, headers: list[str], rows: int = 500):
     try:
         ws = sh.worksheet(tab_name)
     except gspread.WorksheetNotFound:
@@ -394,6 +420,120 @@ def _fetch_notes_from_sheet(
         if sym and note_val:
             notes_map[sym] = note_val
     return notes_map
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _fetch_ai_snapshots_from_sheet(
+    sheet_name: str, sheet_id: str, sa_file: str
+) -> list[dict] | None:
+    gc = _get_gspread_client(sa_file)
+    if gc is None:
+        return None
+    sh = (
+        gc.open_by_key(sheet_id.strip())
+        if sheet_id and sheet_id.strip()
+        else gc.open(sheet_name)
+    )
+    ws = _get_or_create_worksheet(
+        sh, AI_SNAPSHOTS_TAB_NAME, AI_SNAPSHOT_HEADERS, rows=1000
+    )
+    records = ws.get_all_records()
+    return records if records else []
+
+
+def load_ai_snapshots_synced() -> list[dict]:
+    local_snaps = load_json_store(AI_SNAPSHOTS_FILE, [])
+    try:
+        sheet_snaps = _fetch_ai_snapshots_from_sheet(
+            GOOGLE_SHEET_NAME, GOOGLE_SHEET_ID, SERVICE_ACCOUNT_FILE
+        )
+        if sheet_snaps is not None:
+            if not sheet_snaps and local_snaps:
+                return local_snaps
+            save_json_store(AI_SNAPSHOTS_FILE, sheet_snaps)
+            return sheet_snaps
+    except Exception as exc:
+        st.sidebar.warning(f"AI Snapshots read fallback: {exc}")
+    return local_snaps
+
+
+def save_ai_snapshot_synced(
+    snapshot_date: str,
+    window_range: str,
+    ai_model: str,
+    scrutinized_df: pd.DataFrame,
+    winner_symbol: str,
+) -> tuple[bool, str]:
+    if scrutinized_df is None or scrutinized_df.empty:
+        return False, "No rows to snapshot."
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    new_rows: list[dict] = []
+    for _, r in scrutinized_df.iterrows():
+        sym = str(r.get("Symbol", "")).strip().upper()
+        if not sym:
+            continue
+        new_rows.append({
+            "Snapshot_Date": snapshot_date,
+            "Saved_At": now_str,
+            "Window_Range": window_range,
+            "AI_Model": ai_model,
+            "Is_Winner": "YES" if sym == winner_symbol else "NO",
+            "Verdict": str(r.get("Verdict", "")).strip(),
+            "AI_Score": round(float(r.get("AI_Score", 0.0) or 0.0), 1),
+            "Symbol": sym,
+            "Trend": str(r.get("Trend", "")).strip(),
+            "Momentum": str(r.get("Momentum", "")).strip(),
+            "Risk_Check": str(r.get("Risk_Check", "")).strip(),
+            "Live_Price": round(float(r.get("Live_Price", 0.0) or 0.0), 2),
+            "Signal_LTP": round(float(r.get("LTP", 0.0) or 0.0), 2),
+            "Stop_Loss": round(float(r.get("SL", 0.0) or 0.0), 2),
+            "SL_Risk_Pct": round(float(r.get("SL_Risk_Pct", 0.0) or 0.0), 2),
+            "Target_1_25R": round(float(r.get("Target_1_25R", 0.0) or 0.0), 2),
+            "Live_RSI_14": round(float(r.get("Latest_RSI", 0.0) or 0.0), 1),
+            "Live_RVOL_20D": round(float(r.get("Best_RVOL", 0.0) or 0.0), 2),
+            "ATR_14_Pct": round(float(r.get("ATR_14_Pct", 0.0) or 0.0), 2),
+            "Best_R2": round(float(r.get("Best_R2", 0.0) or 0.0), 2),
+            "Turnover_Cr": round(float(r.get("Turnover_Cr", 0.0) or 0.0), 1),
+            "Categories": str(r.get("Categories", "")).strip(),
+            "Events_4W": int(r.get("Events_4W", 0) or 0),
+            "Actionable_4W": int(r.get("Actionable_4W", 0) or 0),
+            "Rationale": str(r.get("Rationale", "")).strip(),
+        })
+
+    existing = load_ai_snapshots_synced()
+    kept_existing = [
+        rec
+        for rec in existing
+        if str(rec.get("Snapshot_Date", "")).strip() != snapshot_date
+    ]
+    merged_records = new_rows + kept_existing
+    save_json_store(AI_SNAPSHOTS_FILE, merged_records)
+
+    try:
+        gc = _get_gspread_client(SERVICE_ACCOUNT_FILE)
+        sh = _open_spreadsheet(gc)
+        if sh is not None:
+            ws = _get_or_create_worksheet(
+                sh, AI_SNAPSHOTS_TAB_NAME, AI_SNAPSHOT_HEADERS, rows=1000
+            )
+            matrix = [AI_SNAPSHOT_HEADERS] + [
+                [rec.get(h, "") for h in AI_SNAPSHOT_HEADERS]
+                for rec in merged_records
+            ]
+            ws.clear()
+            ws.update(matrix, value_input_option="USER_ENTERED")
+            _fetch_ai_snapshots_from_sheet.clear()
+            return (
+                True,
+                f"Snapshot for {snapshot_date} synced to '{AI_SNAPSHOTS_TAB_NAME}' tab ({len(new_rows)} stocks).",
+            )
+    except Exception as exc:
+        return (
+            False,
+            f"Saved locally, but Google Sheets '{AI_SNAPSHOTS_TAB_NAME}' sync failed: {exc}",
+        )
+    return False, "Google Sheets client unavailable; snapshot saved locally."
 
 
 def load_watchlist_synced() -> list[str]:
@@ -621,23 +761,6 @@ def _normalize_signals(raw_df: pd.DataFrame) -> pd.DataFrame:
         lambda sym: f"https://www.tradingview.com/chart/{TRADINGVIEW_LAYOUT_ID}/?symbol=NSE:{sym}&interval=D"
     )
     return df
-
-
-def _get_gspread_client(sa_file: str):
-    if os.path.exists(sa_file):
-        return gspread.service_account(filename=sa_file)
-    try:
-        if "gcp_service_account" in st.secrets:
-            return gspread.service_account_from_dict(
-                dict(st.secrets["gcp_service_account"])
-            )
-        if "service_account" in st.secrets:
-            return gspread.service_account_from_dict(
-                dict(st.secrets["service_account"])
-            )
-    except Exception:
-        pass
-    return None
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -948,7 +1071,7 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
 
 
 # -----------------------------------------------------------------------------
-# 2B. GEMINI AI SCRUTINY, YFINANCE CHECK & 4-WEEK ANALYTICS ENGINE
+# 2B. DIRECT YAHOO CHART API (NO YFINANCE) + STRICT ANTI-HALLUCINATION GEMINI VETTING
 # -----------------------------------------------------------------------------
 def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
     s_up = str(sym or "").upper().strip()
@@ -981,32 +1104,147 @@ def _extract_json_block(raw_text: str) -> dict | None:
     return None
 
 
+def _compute_wilder_rsi(closes: list[float], period: int = 14) -> float | None:
+    if len(closes) <= period:
+        return None
+    deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+    gains = [max(d, 0.0) for d in deltas]
+    losses = [max(-d, 0.0) for d in deltas]
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    for i in range(period, len(deltas)):
+        avg_gain = (avg_gain * (period - 1) + gains[i]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[i]) / period
+    if avg_loss == 0:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return round(100.0 - (100.0 / (1.0 + rs)), 1)
+
+
+def _compute_atr_pct(
+    highs: list[float], lows: list[float], closes: list[float], period: int = 14
+) -> float | None:
+    if len(closes) <= period or len(highs) != len(closes) or len(lows) != len(closes):
+        return None
+    trs: list[float] = []
+    for i in range(1, len(closes)):
+        tr = max(
+            highs[i] - lows[i],
+            abs(highs[i] - closes[i - 1]),
+            abs(lows[i] - closes[i - 1]),
+        )
+        trs.append(tr)
+    if len(trs) < period or closes[-1] <= 0:
+        return None
+    atr = sum(trs[:period]) / period
+    for i in range(period, len(trs)):
+        atr = (atr * (period - 1) + trs[i]) / period
+    return round((atr / closes[-1]) * 100.0, 2)
+
+
 @st.cache_data(ttl=600, show_spinner=False)
-def _fetch_yf_trend_snapshot(symbols_tuple: tuple[str, ...]) -> dict[str, str]:
-    if yf is None or not symbols_tuple:
-        return {}
-    snapshots: dict[str, str] = {}
-    for sym in symbols_tuple[:12]:
-        ticker_str = f"{sym}.NS" if not sym.endswith(".NS") else sym
-        try:
-            hist = yf.Ticker(ticker_str).history(period="2mo", interval="1d")
-            if hist is None or hist.empty or "Close" not in hist.columns:
-                continue
-            closes = hist["Close"].dropna()
-            if len(closes) < 5:
-                continue
-            last_px = float(closes.iloc[-1])
-            dma20 = float(closes.tail(20).mean())
-            ret5d = (
-                ((last_px - float(closes.iloc[-6])) / float(closes.iloc[-6])) * 100.0
-                if len(closes) >= 6 and float(closes.iloc[-6]) > 0
-                else 0.0
-            )
-            above20 = "Above20DMA" if last_px >= dma20 else "Below20DMA"
-            snapshots[sym] = f"{above20},5d:{ret5d:+.1f}%"
-        except Exception:
+def _fetch_nse_live_metrics_urllib(
+    symbols_tuple: tuple[str, ...],
+) -> tuple[dict[str, dict], int]:
+    """Fetch 3mo daily OHLCV directly from Yahoo Finance v8 Chart JSON endpoint using stdlib urllib."""
+    metrics_map: dict[str, dict] = {}
+    fetched_count = 0
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json,text/plain,*/*",
+    }
+
+    for sym in symbols_tuple[:15]:
+        clean_sym = str(sym or "").strip().upper()
+        if not clean_sym:
             continue
-    return snapshots
+        ns_ticker = urllib.parse.quote(f"{clean_sym}.NS")
+        for host in ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]:
+            url = (
+                f"https://{host}/v8/finance/chart/{ns_ticker}"
+                "?range=3mo&interval=1d&includePrePost=false"
+            )
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                result_list = payload.get("chart", {}).get("result") or []
+                if not result_list:
+                    continue
+                res0 = result_list[0]
+                quote = (res0.get("indicators", {}).get("quote") or [{}])[0]
+                raw_c = quote.get("close") or []
+                raw_h = quote.get("high") or []
+                raw_l = quote.get("low") or []
+                raw_v = quote.get("volume") or []
+
+                closes: list[float] = []
+                highs: list[float] = []
+                lows: list[float] = []
+                vols: list[float] = []
+                for c_v, h_v, l_v, v_v in zip(raw_c, raw_h, raw_l, raw_v):
+                    if c_v is None or h_v is None or l_v is None:
+                        continue
+                    closes.append(float(c_v))
+                    highs.append(float(h_v))
+                    lows.append(float(l_v))
+                    vols.append(float(v_v or 0.0))
+
+                if len(closes) < 20:
+                    continue
+
+                last_close = round(closes[-1], 2)
+                dma20 = round(sum(closes[-20:]) / 20.0, 2)
+                dma50 = (
+                    round(sum(closes[-50:]) / 50.0, 2)
+                    if len(closes) >= 50
+                    else round(sum(closes) / len(closes), 2)
+                )
+                rsi14 = _compute_wilder_rsi(closes, 14)
+                atr_pct = _compute_atr_pct(highs, lows, closes, 14)
+                avg_vol20 = (
+                    sum(vols[-21:-1]) / 20.0
+                    if len(vols) >= 21
+                    else (sum(vols[:-1]) / max(1, len(vols) - 1))
+                )
+                rvol20 = (
+                    round(vols[-1] / avg_vol20, 2)
+                    if avg_vol20 > 0 and vols[-1] > 0
+                    else 0.0
+                )
+                ret5d = (
+                    round(((closes[-1] - closes[-6]) / closes[-6]) * 100.0, 2)
+                    if len(closes) >= 6 and closes[-6] > 0
+                    else 0.0
+                )
+                high_3m = max(highs)
+                dist_3m_high = (
+                    round(((high_3m - closes[-1]) / high_3m) * 100.0, 2)
+                    if high_3m > 0
+                    else 0.0
+                )
+
+                metrics_map[clean_sym] = {
+                    "live_close": last_close,
+                    "dma20": dma20,
+                    "dma50": dma50,
+                    "above_dma20": last_close >= dma20,
+                    "above_dma50": last_close >= dma50,
+                    "live_rsi14": rsi14,
+                    "live_rvol20": rvol20,
+                    "atr14_pct": atr_pct,
+                    "ret5d_pct": ret5d,
+                    "dist_3m_high_pct": dist_3m_high,
+                }
+                fetched_count += 1
+                break
+            except Exception:
+                continue
+
+    return metrics_map, fetched_count
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -1014,43 +1252,44 @@ def _call_gemini_scrutiny_cached(
     window_start: str,
     window_end: str,
     candidates_json: str,
-) -> tuple[dict[str, dict], str, bool]:
+) -> tuple[dict[str, dict], str, bool, str]:
     if not GEMINI_KEYS:
-        return {}, "No Gemini API keys configured.", False
+        return {}, "No Gemini API keys configured.", False, "Local Fallback"
 
     prompt = (
-        "You are an institutional Indian equity swing-trading & quantitative risk analyst.\n"
-        f"Review these candidate NSE stocks generated across the last 4 weeks ({window_start} to {window_end}).\n"
-        "Perform strict technical, trend, momentum, volume/participation, and risk-reward scrutiny "
-        "to identify which stock has the strongest immediate near-term upside potential.\n"
-        "Rules:\n"
-        "- Favor multi-category/multi-strategy confluence, actionable setups (Ready/Breakout/Reclaim/Confirm), "
-        "smooth trends (higher R2), healthy momentum (RSI roughly 50-72, penalizing extreme >82 overbought stretch), "
-        "strong liquidity/turnover, and controlled stop-loss risk.\n"
-        "- Penalize or mark WATCH if SL is missing (0.0), risk is high, or RSI is overextended.\n"
-        "Return ONLY valid JSON with this exact structure:\n"
+        "You are a strict institutional Indian NSE swing-trading risk & setup auditor.\n"
+        f"Window analyzed: {window_start} to {window_end} (last 4 weeks).\n"
+        "CRITICAL ZERO-HALLUCINATION & ZERO-ASSUMPTION CONTRACT:\n"
+        "1. Use ONLY the exact numbers provided in the JSON candidate objects below. NEVER guess, approximate, or invent any percentage, price, indicator, news event, or fundamental fact not present in the JSON.\n"
+        "2. If you mention stop-loss risk percentage, copy the exact `exact_sl_risk_pct` value from JSON verbatim.\n"
+        "3. If `live_close` is null/missing, explicitly treat live market feed as unavailable for that ticker rather than assuming live price.\n"
+        "4. Qualification criteria for highest probability of hitting a 1:1.25+ swing target:\n"
+        "   - Must have a defined stop loss (`signal_sl` > 0 and `exact_sl_risk_pct` between 1.0% and 6.5%). If `signal_sl` == 0, verdict MUST be WATCH or REJECT (never QUALIFIED).\n"
+        "   - If live market metrics are present (`live_close` is not null): `live_close` should hold above `signal_sl` (not already stopped out) and ideally hold above `dma20` or `dma50` without overbought exhaustion (`effective_rsi` <= 75).\n"
+        "   - Favor multi-category confluence (`categories_count` >= 2), actionable setups (`actionable_4w` >= 1), trend smoothness (`best_r2` >= 0.40), and relative volume confirmation (`effective_rvol` >= 1.2).\n"
+        "Return ONLY valid JSON matching this schema:\n"
         "{\n"
         '  "top_winner_symbol": "SYMBOL",\n'
         '  "evaluations": [\n'
         "    {\n"
         '      "symbol": "SYMBOL",\n'
         '      "verdict": "QUALIFIED",\n'
-        '      "ai_score": 88.5,\n'
+        '      "ai_score": 86.5,\n'
         '      "trend_check": "PASS",\n'
         '      "momentum_check": "PASS",\n'
         '      "risk_check": "PASS",\n'
-        '      "rationale": "Concise 1-2 sentence institutional rationale"\n'
+        '      "rationale": "Factual 1-2 sentence rationale citing ONLY exact JSON fields"\n'
         "    }\n"
         "  ]\n"
         "}\n"
-        f"Candidates:\n{candidates_json}"
+        f"Candidate JSON:\n{candidates_json}"
     )
 
-    models = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.2,
+            "temperature": 0.0,
             "responseMimeType": "application/json",
         },
     }
@@ -1073,7 +1312,7 @@ def _call_gemini_scrutiny_cached(
                 method="POST",
             )
             try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
+                with urllib.request.urlopen(req, timeout=28) as resp:
                     resp_data = json.loads(resp.read().decode("utf-8"))
                 parts = (
                     resp_data.get("candidates", [{}])[0]
@@ -1109,8 +1348,9 @@ def _call_gemini_scrutiny_cached(
                             eval_map,
                             f"Verified Gemini AI scrutiny via Key #{key_idx} ({model_name}).",
                             True,
+                            model_name,
                         )
-                last_err = f"Key #{key_idx} ({model_name}) returned non-JSON or empty evaluations."
+                last_err = f"Key #{key_idx} ({model_name}) returned invalid JSON."
             except urllib.error.HTTPError as http_err:
                 detail = ""
                 try:
@@ -1121,7 +1361,12 @@ def _call_gemini_scrutiny_cached(
             except Exception as exc:
                 last_err = f"Key #{key_idx} ({model_name}) error: {exc}"
 
-    return {}, f"Local Fallback active ({last_err or 'Gemini API unreachable'}). Using deterministic scrutiny.", False
+    return (
+        {},
+        f"Deterministic fallback active ({last_err or 'Gemini API unreachable'}).",
+        False,
+        "Deterministic Fallback",
+    )
 
 
 def _build_four_week_ai_analytics(
@@ -1336,10 +1581,10 @@ def _build_four_week_ai_analytics(
         best_r2 = float(r2_vals.max()) if not r2_vals.empty else 0.0
 
         rsi_vals = grp.loc[grp["RSI"] > 0, "RSI"]
-        latest_rsi = float(rsi_vals.iloc[-1]) if not rsi_vals.empty else 50.0
+        sheet_rsi = float(rsi_vals.iloc[-1]) if not rsi_vals.empty else 0.0
 
         rvol_vals = grp.loc[grp["RVOL"] > 0, "RVOL"]
-        best_rvol = float(rvol_vals.max()) if not rvol_vals.empty else 0.0
+        sheet_rvol = float(rvol_vals.max()) if not rvol_vals.empty else 0.0
 
         vol_ratio_1w = (
             float(latest["Vol"]) / float(latest["Vol_1W"])
@@ -1348,8 +1593,25 @@ def _build_four_week_ai_analytics(
         )
         turnover_val = float(grp["Turnover"].max())
         ltp_val = float(latest["LTP"])
-        sl_val = float(latest["SL"])
-        risk_pct_val = float(latest["Risk_Pct"])
+
+        # Prefer latest row with a valid SL (> 0)
+        sl_rows = grp_sorted[grp_sorted["SL"] > 0.0]
+        if not sl_rows.empty:
+            sl_val = float(sl_rows.iloc[-1]["SL"])
+            ref_ltp_for_sl = (
+                float(sl_rows.iloc[-1]["LTP"])
+                if float(sl_rows.iloc[-1]["LTP"]) > 0
+                else ltp_val
+            )
+        else:
+            sl_val = 0.0
+            ref_ltp_for_sl = ltp_val
+
+        exact_sl_risk_pct = (
+            round(((ref_ltp_for_sl - sl_val) / ref_ltp_for_sl) * 100.0, 2)
+            if ref_ltp_for_sl > 0 and 0 < sl_val < ref_ltp_for_sl
+            else 0.0
+        )
 
         confluence_pts = min(
             30.0,
@@ -1361,16 +1623,17 @@ def _build_four_week_ai_analytics(
         )
         trend_pts = min(18.0, best_r2 * 18.0)
 
-        if 50.0 <= latest_rsi <= 72.0:
+        eval_rsi = sheet_rsi if sheet_rsi > 0 else 50.0
+        if 50.0 <= eval_rsi <= 72.0:
             rsi_pts = 14.0
-        elif 42.0 <= latest_rsi < 50.0 or 72.0 < latest_rsi <= 80.0:
+        elif 42.0 <= eval_rsi < 50.0 or 72.0 < eval_rsi <= 80.0:
             rsi_pts = 9.0
-        elif latest_rsi > 80.0:
+        elif eval_rsi > 80.0:
             rsi_pts = 4.0
         else:
             rsi_pts = 5.0
 
-        vol_signal = max(best_rvol / 2.0, vol_ratio_1w / 1.5)
+        vol_signal = max(sheet_rvol / 2.0, vol_ratio_1w / 1.5)
         vol_pts = min(10.0, max(0.0, vol_signal * 6.0))
         liq_pts = min(6.0, (turnover_val / max_turnover) * 6.0)
         pre_score = round(
@@ -1389,12 +1652,12 @@ def _build_four_week_ai_analytics(
             "Last_7D_Hits": recent_7d_events,
             "Max_Hits": int(max_hits),
             "Best_R2": round(best_r2, 2),
-            "Latest_RSI": round(latest_rsi, 1),
-            "Best_RVOL": round(best_rvol, 2),
+            "Sheet_RSI": round(sheet_rsi, 1),
+            "Sheet_RVOL": round(sheet_rvol, 2),
             "Vol_Ratio_1W": round(vol_ratio_1w, 2),
-            "LTP": round(ltp_val, 2),
-            "SL": round(sl_val, 2),
-            "Risk_Pct": round(risk_pct_val, 1),
+            "Signal_LTP": round(ltp_val, 2),
+            "Signal_SL": round(sl_val, 2),
+            "Exact_SL_Risk_Pct": exact_sl_risk_pct,
             "Turnover_Cr": round(turnover_val, 1),
             "Latest_Date": str(latest["Date"]),
             "Latest_Action": str(latest["Action"]),
@@ -1410,101 +1673,169 @@ def _build_four_week_ai_analytics(
         reverse=True,
     )
 
-    top_for_ai = base_candidates[:12]
-    yf_snap_map = _fetch_yf_trend_snapshot(
-        tuple(c["Symbol"] for c in top_for_ai)
+    top_pool = base_candidates[:12]
+    live_nse_map, live_fetched_cnt = _fetch_nse_live_metrics_urllib(
+        tuple(c["Symbol"] for c in top_pool)
     )
-    enriched_for_ai = [
-        {**c, "YF_Snapshot": yf_snap_map.get(c["Symbol"], "N/A")}
-        for c in top_for_ai
-    ]
 
-    ai_eval_map, ai_status_msg, ai_verified = _call_gemini_scrutiny_cached(
+    enriched_candidates = []
+    for c in top_pool:
+        sym = c["Symbol"]
+        lm = live_nse_map.get(sym, {})
+        live_px = float(lm.get("live_close", 0.0) or 0.0)
+        ref_px = live_px if live_px > 0 else c["Signal_LTP"]
+        sl_px = c["Signal_SL"]
+
+        # Exact stop-loss risk% and 1:1.25R target computed strictly in Python
+        if ref_px > 0 and 0 < sl_px < ref_px:
+            sl_risk_pct = round(((ref_px - sl_px) / ref_px) * 100.0, 2)
+            target_1_25r = round(ref_px + 1.25 * (ref_px - sl_px), 2)
+        else:
+            sl_risk_pct = c["Exact_SL_Risk_Pct"]
+            target_1_25r = 0.0
+
+        eff_rsi = (
+            float(lm["live_rsi14"])
+            if lm.get("live_rsi14") is not None
+            else c["Sheet_RSI"]
+        )
+        eff_rvol = (
+            float(lm["live_rvol20"])
+            if lm.get("live_rvol20")
+            else (
+                c["Sheet_RVOL"]
+                if c["Sheet_RVOL"] > 0
+                else c["Vol_Ratio_1W"]
+            )
+        )
+        atr_pct = float(lm.get("atr14_pct", 0.0) or 0.0)
+
+        enriched_candidates.append({
+            "symbol": sym,
+            "categories_count": c["Categories_Count"],
+            "categories": c["Categories"],
+            "events_4w": c["Events_4W"],
+            "actionable_4w": c["Actionable_4W"],
+            "last_7d_hits": c["Last_7D_Hits"],
+            "best_r2": c["Best_R2"],
+            "signal_ltp": c["Signal_LTP"],
+            "live_close": live_px if live_px > 0 else None,
+            "signal_sl": sl_px,
+            "exact_sl_risk_pct": sl_risk_pct,
+            "target_1_25r": target_1_25r,
+            "dma20": lm.get("dma20"),
+            "dma50": lm.get("dma50"),
+            "above_dma20": lm.get("above_dma20"),
+            "above_dma50": lm.get("above_dma50"),
+            "effective_rsi": eff_rsi,
+            "effective_rvol": eff_rvol,
+            "atr14_pct": atr_pct if atr_pct > 0 else None,
+            "ret5d_pct": lm.get("ret5d_pct"),
+            "turnover_cr": c["Turnover_Cr"],
+            "latest_date": c["Latest_Date"],
+            "latest_action": c["Latest_Action"],
+            "_chart": c["Chart"],
+            "_pre_score": c["Pre_Score"],
+        })
+
+    ai_eval_map, ai_status_msg, ai_verified, ai_model_used = _call_gemini_scrutiny_cached(
         window_start_str,
         window_end_str,
-        json.dumps(enriched_for_ai, ensure_ascii=False),
+        json.dumps(enriched_candidates, ensure_ascii=False),
     )
 
     final_rows = []
-    for cand in enriched_for_ai:
-        sym = cand["Symbol"]
+    for item in enriched_candidates:
+        sym = item["symbol"]
         ai_info = ai_eval_map.get(sym)
+        live_px = float(item["live_close"] or 0.0)
+        ref_px = live_px if live_px > 0 else item["signal_ltp"]
+        sl_px = item["signal_sl"]
+        sl_risk_pct = item["exact_sl_risk_pct"]
 
-        has_valid_sl = (cand["SL"] > 0.0 and cand["SL"] < cand["LTP"]) or (
-            0.0 < cand["Risk_Pct"] <= 6.5
+        has_valid_sl = (
+            ref_px > 0
+            and 0 < sl_px < ref_px
+            and 0.8 <= sl_risk_pct <= 6.5
+        )
+        above_ma_ok = (
+            True
+            if item["above_dma20"] is None
+            else bool(item["above_dma20"] or item["above_dma50"])
         )
         det_trend = (
             "PASS"
-            if (cand["Best_R2"] >= 0.35 or cand["Categories_Count"] >= 2)
+            if (above_ma_ok and (item["best_r2"] >= 0.35 or item["categories_count"] >= 2))
             else "WEAK"
         )
         det_mom = (
             "PASS"
-            if (48.0 <= cand["Latest_RSI"] <= 76.0)
-            else ("HIGH" if cand["Latest_RSI"] > 76.0 else "SOFT")
+            if (48.0 <= item["effective_rsi"] <= 75.0)
+            else ("HIGH" if item["effective_rsi"] > 75.0 else "SOFT")
         )
-        det_risk = "PASS" if has_valid_sl else ("NO_SL" if cand["SL"] == 0.0 else "HIGH_RISK")
+        det_risk = (
+            "PASS"
+            if has_valid_sl
+            else ("NO_SL" if sl_px == 0.0 else ("STOPPED_OUT" if sl_px >= ref_px else "HIGH_RISK"))
+        )
 
         if ai_info:
             verdict = ai_info["verdict"]
             score = (
                 round(ai_info["ai_score"], 1)
                 if ai_info["ai_score"] > 0
-                else cand["Pre_Score"]
+                else item["_pre_score"]
             )
-            if ai_info["is_gemini_winner"]:
-                score = max(score, 90.0)
+            # Enforce strict risk guardrail so missing/broken SL is never marked QUALIFIED
+            if not has_valid_sl and verdict == "QUALIFIED":
+                verdict = "WATCH"
             trend_chk = ai_info["trend_check"]
             mom_chk = ai_info["momentum_check"]
-            risk_chk = ai_info["risk_check"]
-            rationale = (
-                ai_info["rationale"]
-                or f"Gemini AI evaluated across {cand['Categories']}."
-            )
-            is_winner_flag = ai_info["is_gemini_winner"]
-            ai_source_label = "Gemini AI"
+            risk_chk = ai_info["risk_check"] if has_valid_sl else det_risk
+            rationale = ai_info["rationale"]
+            is_winner_flag = bool(ai_info["is_gemini_winner"] and has_valid_sl)
+            ai_source_label = f"Gemini ({ai_model_used})"
         else:
-            if det_risk == "HIGH_RISK" or det_mom == "HIGH":
+            if det_risk != "PASS" or det_mom == "HIGH" or det_trend != "PASS":
                 verdict = "WATCH"
-            elif (
-                cand["Actionable_4W"] > 0
-                and has_valid_sl
-                and (cand["Categories_Count"] >= 2 or cand["Pre_Score"] >= 45.0)
-            ):
+            elif item["actionable_4w"] > 0 and item["categories_count"] >= 2:
                 verdict = "QUALIFIED"
             else:
                 verdict = "WATCH"
-            score = cand["Pre_Score"]
+            score = item["_pre_score"]
             trend_chk = det_trend
             mom_chk = det_mom
             risk_chk = det_risk
             rationale = (
-                f"Rule check: {cand['Categories']} ({cand['Events_4W']} alerts, "
-                f"{cand['Actionable_4W']} actionable, RSI {cand['Latest_RSI']:.0f}, {cand['YF_Snapshot']})."
+                f"Verified metrics: {item['categories']} | SL risk {sl_risk_pct:.2f}% | "
+                f"RSI {item['effective_rsi']:.1f} | RVOL {item['effective_rvol']:.2f}x."
             )
             is_winner_flag = False
-            ai_source_label = "Local Fallback"
+            ai_source_label = "Deterministic Fallback"
 
         final_rows.append({
             "AI_Source": ai_source_label,
             "Verdict": verdict,
             "AI_Score": score,
             "Symbol": sym,
-            "Chart": cand["Chart"],
+            "Chart": item["_chart"],
             "Trend": trend_chk,
             "Momentum": mom_chk,
             "Risk_Check": risk_chk,
-            "YF_Trend": cand["YF_Snapshot"],
-            "Categories_Count": cand["Categories_Count"],
-            "Categories": cand["Categories"],
-            "Events_4W": cand["Events_4W"],
-            "Actionable_4W": cand["Actionable_4W"],
-            "Best_R2": cand["Best_R2"],
-            "Latest_RSI": cand["Latest_RSI"],
-            "Best_RVOL": cand["Best_RVOL"],
-            "LTP": cand["LTP"],
-            "SL": cand["SL"],
-            "Turnover_Cr": cand["Turnover_Cr"],
+            "Live_Price": round(live_px, 2),
+            "LTP": item["signal_ltp"],
+            "SL": sl_px,
+            "SL_Risk_Pct": sl_risk_pct,
+            "Target_1_25R": item["target_1_25r"],
+            "Latest_RSI": item["effective_rsi"],
+            "Best_RVOL": item["effective_rvol"],
+            "ATR_14_Pct": float(item["atr14_pct"] or 0.0),
+            "Best_R2": item["best_r2"],
+            "Categories_Count": item["categories_count"],
+            "Categories": item["categories"],
+            "Events_4W": item["events_4w"],
+            "Actionable_4W": item["actionable_4w"],
+            "Turnover_Cr": item["turnover_cr"],
             "Rationale": rationale,
             "_is_gemini_winner": is_winner_flag,
         })
@@ -1523,23 +1854,14 @@ def _build_four_week_ai_analytics(
         .reset_index(drop=True)
     )
 
-    # Prefer highest-scoring QUALIFIED setup with a defined stop loss; fallback to top row
-    qualified_with_sl = scrutinized_df[
-        (scrutinized_df["Verdict"].str.upper() == "QUALIFIED")
-        & (scrutinized_df["SL"] > 0.0)
-    ]
     qualified_any = scrutinized_df[
         scrutinized_df["Verdict"].str.upper() == "QUALIFIED"
-    ]
-    if not qualified_with_sl.empty:
-        winning_pick = qualified_with_sl.iloc[0]
-    elif not qualified_any.empty:
-        winning_pick = qualified_any.iloc[0]
-    else:
-        winning_pick = scrutinized_df.iloc[0]
+    ].reset_index(drop=True)
 
-    multi_cat_stocks = int(
-        (pd.Series([c["Categories_Count"] for c in base_candidates]) >= 2).sum()
+    winning_pick = (
+        qualified_any.iloc[0]
+        if not qualified_any.empty
+        else scrutinized_df.iloc[0]
     )
 
     return {
@@ -1549,10 +1871,11 @@ def _build_four_week_ai_analytics(
         "total_signals_4w": int(len(w4_df)),
         "unique_symbols_4w": int(w4_df["Symbol"].nunique()),
         "categories_4w": int(w4_df["Category"].nunique()),
-        "multi_cat_stocks_4w": multi_cat_stocks,
         "qualified_count": int(len(qualified_any)),
+        "live_fetched_cnt": live_fetched_cnt,
         "ai_status_msg": ai_status_msg,
         "ai_verified": ai_verified,
+        "ai_model_used": ai_model_used,
         "cat_summary_df": cat_summary_df,
         "week_summary_df": week_summary_df,
         "scrutinized_df": scrutinized_df,
@@ -2474,179 +2797,347 @@ with tab_notes:
                 )
 
 with tab_analytics:
-    st.markdown("### 🤖 Gemini AI Scrutiny & 4-Week Upside Recommendation")
-    a_opt1, a_opt2, a_opt3, a_opt4 = st.columns([2.0, 0.85, 0.85, 0.7])
-    with a_opt1:
-        st.caption(
-            "Scrutinizes 4-week signals across categories using Gemini AI + technical/trend checks to pick the strongest near-term upside setup."
+    st.markdown("### 🤖 Gemini AI Scrutiny & Daily Snapshot History")
+
+    all_snapshots = load_ai_snapshots_synced()
+    saved_snap_dates = sorted(
+        {
+            str(r.get("Snapshot_Date", "")).strip()
+            for r in all_snapshots
+            if str(r.get("Snapshot_Date", "")).strip()
+        },
+        reverse=True,
+    )
+
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    live_mode_label = f"Live Run ({today_str})"
+    snap_options = [live_mode_label] + [
+        d for d in saved_snap_dates if d != today_str
+    ]
+    if today_str in saved_snap_dates:
+        snap_options = [live_mode_label, f"{today_str} (Saved)"] + [
+            d for d in saved_snap_dates if d != today_str
+        ]
+
+    top_c1, top_c2, top_c3, top_c4 = st.columns([1.6, 0.9, 0.9, 0.8])
+    with top_c1:
+        selected_snap_choice = st.selectbox(
+            "Browse AI Snapshot Date",
+            options=snap_options,
+            index=0,
+            key="analytics_snapshot_date_select",
         )
-    with a_opt2:
+    with top_c2:
         exclude_bp = st.checkbox(
             "Exclude Banks & PSUs",
             value=True,
             key="analytics_exclude_bank_psu",
         )
-    with a_opt3:
+    with top_c3:
         show_all_scrutinized = st.checkbox(
             "Show Watch / Reject Too",
             value=True,
             key="analytics_show_all_scrutinized",
         )
-    with a_opt4:
+    with top_c4:
+        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
         if st.button(
-            "⚡ Re-Run AI",
+            "⚡ Re-Run & Save",
             use_container_width=True,
             key="btn_rerun_gemini_scrutiny",
         ):
             _call_gemini_scrutiny_cached.clear()
-            _fetch_yf_trend_snapshot.clear()
+            _fetch_nse_live_metrics_urllib.clear()
+            st.session_state["force_save_ai_snapshot"] = True
             st.rerun()
 
-    analytics_res = _build_four_week_ai_analytics(
-        df_all, df_live_all, exclude_bank_psu=exclude_bp
-    )
-
-    if analytics_res.get("empty"):
-        st.info("No signal data available in the 4-week window for AI scrutiny.")
-    else:
-        status_prefix = "✅" if analytics_res["ai_verified"] else "⚠️"
-        st.caption(
-            f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | "
-            f"{status_prefix} {analytics_res['ai_status_msg']}"
-        )
-
-        ak1, ak2, ak3, ak4 = st.columns(4)
-        ak1.metric("4W Total Signals", analytics_res["total_signals_4w"])
-        ak2.metric("4W Unique Stocks", analytics_res["unique_symbols_4w"])
-        ak3.metric("Categories Analyzed", analytics_res["categories_4w"])
-        ak4.metric("AI Qualified Stocks", analytics_res["qualified_count"])
-
-        winner = analytics_res["winning_pick"]
-        with st.container(border=True):
-            w_left, w_right = st.columns([3.6, 1.4])
-            with w_left:
-                st.markdown(
-                    f"#### 🏆 Top Immediate-Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — `{winner['Verdict']}` (`{winner['AI_Score']}/100`) · *{winner['AI_Source']}*"
-                )
-                meta_bits = [
-                    f"Trend: **{winner['Trend']}**",
-                    f"Momentum: **{winner['Momentum']}**",
-                    f"Risk: **{winner['Risk_Check']}**",
-                ]
-                if winner["YF_Trend"] and winner["YF_Trend"] != "N/A":
-                    meta_bits.append(f"YF: **{winner['YF_Trend']}**")
-                if winner["LTP"] > 0:
-                    meta_bits.append(f"LTP: **₹{winner['LTP']:,.2f}**")
-                if winner["SL"] > 0:
-                    meta_bits.append(f"SL: **₹{winner['SL']:,.2f}**")
-                if winner["Latest_RSI"] > 0:
-                    meta_bits.append(f"RSI: **{winner['Latest_RSI']:.0f}**")
-                st.markdown(" | ".join(meta_bits))
-                st.caption(f"**Categories:** {winner['Categories']}")
-                st.caption(f"**Scrutiny Rationale:** {winner['Rationale']}")
-            with w_right:
-                is_win_watched = winner["Symbol"] in st.session_state.watchlist
-                if st.button(
-                    "★ In Watchlist" if is_win_watched else "☆ Add Pick to Watchlist",
-                    key="analytics_winner_wl_btn",
-                    type="primary" if not is_win_watched else "secondary",
-                    use_container_width=True,
-                ):
-                    if is_win_watched:
-                        st.session_state.watchlist.remove(winner["Symbol"])
-                    else:
-                        st.session_state.watchlist.append(winner["Symbol"])
-                    save_watchlist_synced(st.session_state.watchlist)
-                    st.rerun()
-
-        st.markdown("#### 🔍 Scrutinized Candidates (4-Week Pool)")
-        scr_df = analytics_res["scrutinized_df"].copy()
-        if not show_all_scrutinized:
-            qualified_only = scr_df[scr_df["Verdict"].str.upper() == "QUALIFIED"]
-            if not qualified_only.empty:
-                scr_df = qualified_only
-
-        scr_display_cols = [
-            "AI_Source",
-            "Verdict",
-            "AI_Score",
-            "Symbol",
-            "Chart",
-            "Trend",
-            "Momentum",
-            "Risk_Check",
-            "YF_Trend",
-            "Categories_Count",
-            "Categories",
-            "Events_4W",
-            "Actionable_4W",
-            "Best_R2",
-            "Latest_RSI",
-            "Best_RVOL",
-            "LTP",
-            "SL",
-            "Turnover_Cr",
-            "Rationale",
+    # Branch A: Viewing a historical saved snapshot from Google Sheets ("AI_Snapshots" tab)
+    if selected_snap_choice != live_mode_label:
+        target_date = selected_snap_choice.replace(" (Saved)", "").strip()
+        snap_rows = [
+            r
+            for r in all_snapshots
+            if str(r.get("Snapshot_Date", "")).strip() == target_date
         ]
-        st.dataframe(
-            scr_df[scr_display_cols],
-            column_config={
-                "AI_Source": st.column_config.TextColumn("Engine"),
-                "Verdict": st.column_config.TextColumn("Verdict"),
-                "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
-                "Symbol": st.column_config.TextColumn("Symbol"),
-                "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
-                "Trend": st.column_config.TextColumn("Trend"),
-                "Momentum": st.column_config.TextColumn("Momentum"),
-                "Risk_Check": st.column_config.TextColumn("Risk"),
-                "YF_Trend": st.column_config.TextColumn("YF Snapshot"),
-                "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
-                "Categories": st.column_config.TextColumn("Categories"),
-                "Events_4W": st.column_config.NumberColumn("4W Alerts", format="%d"),
-                "Actionable_4W": st.column_config.NumberColumn("Actionable", format="%d"),
-                "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
-                "Latest_RSI": st.column_config.NumberColumn("RSI", format="%.1f"),
-                "Best_RVOL": st.column_config.NumberColumn("Best RVOL", format="%.2fx"),
-                "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
-                "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
-                "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
-                "Rationale": st.column_config.TextColumn("Scrutiny Rationale"),
-            },
-            hide_index=True,
-            use_container_width=True,
-        )
+        if not snap_rows:
+            st.info(f"No saved snapshot rows found for {target_date}.")
+        else:
+            snap_df = pd.DataFrame(snap_rows)
+            for num_col in [
+                "AI_Score",
+                "Live_Price",
+                "Signal_LTP",
+                "Stop_Loss",
+                "SL_Risk_Pct",
+                "Target_1_25R",
+                "Live_RSI_14",
+                "Live_RVOL_20D",
+                "ATR_14_Pct",
+                "Best_R2",
+                "Turnover_Cr",
+                "Events_4W",
+                "Actionable_4W",
+            ]:
+                if num_col in snap_df.columns:
+                    snap_df[num_col] = pd.to_numeric(
+                        snap_df[num_col], errors="coerce"
+                    ).fillna(0.0)
 
-        b_col1, b_col2 = st.columns([2.4, 1.6], gap="medium")
-        with b_col1:
-            st.markdown("#### 📊 4-Week Performance by Category / Strategy")
+            snap_df["Chart"] = snap_df["Symbol"].apply(_build_tv_link)
+            saved_at_val = str(snap_df.iloc[0].get("Saved_At", "")).strip()
+            win_range_val = str(snap_df.iloc[0].get("Window_Range", "")).strip()
+            ai_mod_val = str(snap_df.iloc[0].get("AI_Model", "")).strip()
+
+            st.caption(
+                f"📁 **Saved Snapshot Date:** `{target_date}` | **Saved At:** `{saved_at_val}` | "
+                f"**4W Window:** `{win_range_val}` | **Model:** `{ai_mod_val}`"
+            )
+
+            qual_snap = snap_df[snap_df["Verdict"].str.upper() == "QUALIFIED"]
+            sk1, sk2, sk3, sk4 = st.columns(4)
+            sk1.metric("Snapshot Date", target_date)
+            sk2.metric("Scrutinized Stocks", len(snap_df))
+            sk3.metric("AI Qualified", len(qual_snap))
+            sk4.metric("Saved Snapshots", len(saved_snap_dates))
+
+            win_rows = snap_df[snap_df["Is_Winner"].astype(str).str.upper() == "YES"]
+            w_row = win_rows.iloc[0] if not win_rows.empty else snap_df.iloc[0]
+            with st.container(border=True):
+                st.markdown(
+                    f"#### 🏆 Saved Pick ({target_date}): [{w_row['Symbol']} ↗]({w_row['Chart']}) — `{w_row['Verdict']}` (`{w_row['AI_Score']}/100`)"
+                )
+                st.markdown(
+                    f"Trend: **{w_row['Trend']}** | Momentum: **{w_row['Momentum']}** | Risk: **{w_row['Risk_Check']}** | "
+                    f"Live Px: **₹{w_row['Live_Price']:,.2f}** | SL: **₹{w_row['Stop_Loss']:,.2f}** (`{w_row['SL_Risk_Pct']:.2f}%`) | "
+                    f"Target 1.25R: **₹{w_row['Target_1_25R']:,.2f}**"
+                )
+                st.caption(f"**Categories:** {w_row['Categories']}")
+                st.caption(f"**AI Rationale:** {w_row['Rationale']}")
+
+            disp_snap = snap_df.copy()
+            if not show_all_scrutinized and not qual_snap.empty:
+                disp_snap = qual_snap.copy()
+
+            snap_cols = [
+                "Verdict",
+                "AI_Score",
+                "Symbol",
+                "Chart",
+                "Trend",
+                "Momentum",
+                "Risk_Check",
+                "Live_Price",
+                "Signal_LTP",
+                "Stop_Loss",
+                "SL_Risk_Pct",
+                "Target_1_25R",
+                "Live_RSI_14",
+                "Live_RVOL_20D",
+                "ATR_14_Pct",
+                "Best_R2",
+                "Turnover_Cr",
+                "Categories",
+                "Rationale",
+            ]
             st.dataframe(
-                analytics_res["cat_summary_df"],
+                disp_snap[[c for c in snap_cols if c in disp_snap.columns]],
                 column_config={
-                    "Category": st.column_config.TextColumn("Category"),
-                    "Signals_4W": st.column_config.NumberColumn("4W Signals", format="%d"),
-                    "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
-                    "Actionable_Setups": st.column_config.NumberColumn("Actionable", format="%d"),
-                    "Avg_R2": st.column_config.NumberColumn("Avg R²", format="%.2f"),
-                    "Avg_RSI": st.column_config.NumberColumn("Avg RSI", format="%.1f"),
-                    "Avg_RVOL": st.column_config.NumberColumn("Avg RVOL", format="%.2fx"),
+                    "Verdict": st.column_config.TextColumn("Verdict"),
+                    "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
+                    "Symbol": st.column_config.TextColumn("Symbol"),
+                    "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                    "Trend": st.column_config.TextColumn("Trend"),
+                    "Momentum": st.column_config.TextColumn("Momentum"),
+                    "Risk_Check": st.column_config.TextColumn("Risk"),
+                    "Live_Price": st.column_config.NumberColumn("Live Px", format="₹%.2f"),
+                    "Signal_LTP": st.column_config.NumberColumn("Sig LTP", format="₹%.2f"),
+                    "Stop_Loss": st.column_config.NumberColumn("SL", format="₹%.2f"),
+                    "SL_Risk_Pct": st.column_config.NumberColumn("SL Risk%", format="%.2f%%"),
+                    "Target_1_25R": st.column_config.NumberColumn("1.25R Tgt", format="₹%.2f"),
+                    "Live_RSI_14": st.column_config.NumberColumn("RSI(14)", format="%.1f"),
+                    "Live_RVOL_20D": st.column_config.NumberColumn("RVOL", format="%.2fx"),
+                    "ATR_14_Pct": st.column_config.NumberColumn("ATR%", format="%.2f%%"),
+                    "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
+                    "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
+                    "Categories": st.column_config.TextColumn("Categories"),
+                    "Rationale": st.column_config.TextColumn("AI Rationale"),
                 },
                 hide_index=True,
                 use_container_width=True,
             )
-        with b_col2:
-            st.markdown("#### 🗓️ Weekly Signal Cadence (Last 4 Weeks)")
-            week_df = analytics_res["week_summary_df"]
-            if not week_df.empty:
+
+    # Branch B: Live Run for today + auto-save daily snapshot to Google Sheets
+    else:
+        analytics_res = _build_four_week_ai_analytics(
+            df_all, df_live_all, exclude_bank_psu=exclude_bp
+        )
+
+        if analytics_res.get("empty"):
+            st.info("No signal data available in the 4-week window for AI scrutiny.")
+        else:
+            winner = analytics_res["winning_pick"]
+            scr_df = analytics_res["scrutinized_df"].copy()
+
+            # Auto-save today's snapshot once per day (or when Re-Run & Save is clicked)
+            force_save = bool(st.session_state.pop("force_save_ai_snapshot", False))
+            already_saved_today = today_str in saved_snap_dates
+            if analytics_res["ai_verified"] and (force_save or not already_saved_today):
+                ok_snap, snap_msg = save_ai_snapshot_synced(
+                    snapshot_date=today_str,
+                    window_range=f"{analytics_res['window_start']} to {analytics_res['window_end']}",
+                    ai_model=analytics_res["ai_model_used"],
+                    scrutinized_df=scr_df,
+                    winner_symbol=str(winner["Symbol"]),
+                )
+                if ok_snap:
+                    st.toast(snap_msg, icon="💾")
+
+            status_prefix = "✅" if analytics_res["ai_verified"] else "⚠️"
+            st.caption(
+                f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | "
+                f"**Live OHLCV Verified:** `{analytics_res['live_fetched_cnt']}` stocks (Yahoo Chart v8 API) | "
+                f"{status_prefix} {analytics_res['ai_status_msg']}"
+            )
+
+            ak1, ak2, ak3, ak4 = st.columns(4)
+            ak1.metric("4W Total Signals", analytics_res["total_signals_4w"])
+            ak2.metric("4W Unique Stocks", analytics_res["unique_symbols_4w"])
+            ak3.metric("AI Qualified Stocks", analytics_res["qualified_count"])
+            ak4.metric("Saved Snapshots", len(saved_snap_dates))
+
+            with st.container(border=True):
+                w_left, w_right = st.columns([3.6, 1.4])
+                with w_left:
+                    st.markdown(
+                        f"#### 🏆 Top Immediate-Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — `{winner['Verdict']}` (`{winner['AI_Score']}/100`) · *{winner['AI_Source']}*"
+                    )
+                    px_display = (
+                        f"Live Px: **₹{winner['Live_Price']:,.2f}**"
+                        if winner["Live_Price"] > 0
+                        else f"Signal LTP: **₹{winner['LTP']:,.2f}**"
+                    )
+                    meta_bits = [
+                        px_display,
+                        f"SL: **₹{winner['SL']:,.2f}** (`{winner['SL_Risk_Pct']:.2f}%`)",
+                        f"1.25R Target: **₹{winner['Target_1_25R']:,.2f}**",
+                        f"RSI(14): **{winner['Latest_RSI']:.1f}**",
+                        f"RVOL: **{winner['Best_RVOL']:.2f}x**",
+                        f"ATR%: **{winner['ATR_14_Pct']:.2f}%**",
+                    ]
+                    st.markdown(" | ".join(meta_bits))
+                    st.caption(
+                        f"**Checks:** Trend `{winner['Trend']}` • Momentum `{winner['Momentum']}` • Risk `{winner['Risk_Check']}` | "
+                        f"**Categories:** {winner['Categories']}"
+                    )
+                    st.caption(f"**AI Scrutiny Rationale:** {winner['Rationale']}")
+                with w_right:
+                    is_win_watched = winner["Symbol"] in st.session_state.watchlist
+                    if st.button(
+                        "★ In Watchlist" if is_win_watched else "☆ Add Pick to Watchlist",
+                        key="analytics_winner_wl_btn",
+                        type="primary" if not is_win_watched else "secondary",
+                        use_container_width=True,
+                    ):
+                        if is_win_watched:
+                            st.session_state.watchlist.remove(winner["Symbol"])
+                        else:
+                            st.session_state.watchlist.append(winner["Symbol"])
+                        save_watchlist_synced(st.session_state.watchlist)
+                        st.rerun()
+
+            st.markdown("#### 🔍 Scrutinized Candidates (4-Week Pool)")
+            if not show_all_scrutinized:
+                qualified_only = scr_df[scr_df["Verdict"].str.upper() == "QUALIFIED"]
+                if not qualified_only.empty:
+                    scr_df = qualified_only
+
+            scr_display_cols = [
+                "AI_Source",
+                "Verdict",
+                "AI_Score",
+                "Symbol",
+                "Chart",
+                "Trend",
+                "Momentum",
+                "Risk_Check",
+                "Live_Price",
+                "LTP",
+                "SL",
+                "SL_Risk_Pct",
+                "Target_1_25R",
+                "Latest_RSI",
+                "Best_RVOL",
+                "ATR_14_Pct",
+                "Best_R2",
+                "Categories_Count",
+                "Categories",
+                "Events_4W",
+                "Actionable_4W",
+                "Turnover_Cr",
+                "Rationale",
+            ]
+            st.dataframe(
+                scr_df[scr_display_cols],
+                column_config={
+                    "AI_Source": st.column_config.TextColumn("Engine"),
+                    "Verdict": st.column_config.TextColumn("Verdict"),
+                    "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
+                    "Symbol": st.column_config.TextColumn("Symbol"),
+                    "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                    "Trend": st.column_config.TextColumn("Trend"),
+                    "Momentum": st.column_config.TextColumn("Momentum"),
+                    "Risk_Check": st.column_config.TextColumn("Risk"),
+                    "Live_Price": st.column_config.NumberColumn("Live Px", format="₹%.2f"),
+                    "LTP": st.column_config.NumberColumn("Sig LTP", format="₹%.2f"),
+                    "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
+                    "SL_Risk_Pct": st.column_config.NumberColumn("SL Risk%", format="%.2f%%"),
+                    "Target_1_25R": st.column_config.NumberColumn("1.25R Tgt", format="₹%.2f"),
+                    "Latest_RSI": st.column_config.NumberColumn("RSI(14)", format="%.1f"),
+                    "Best_RVOL": st.column_config.NumberColumn("RVOL", format="%.2fx"),
+                    "ATR_14_Pct": st.column_config.NumberColumn("ATR%", format="%.2f%%"),
+                    "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
+                    "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
+                    "Categories": st.column_config.TextColumn("Categories"),
+                    "Events_4W": st.column_config.NumberColumn("4W Alerts", format="%d"),
+                    "Actionable_4W": st.column_config.NumberColumn("Actionable", format="%d"),
+                    "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
+                    "Rationale": st.column_config.TextColumn("AI Rationale"),
+                },
+                hide_index=True,
+                use_container_width=True,
+            )
+
+            b_col1, b_col2 = st.columns([2.4, 1.6], gap="medium")
+            with b_col1:
+                st.markdown("#### 📊 4-Week Performance by Category / Strategy")
                 st.dataframe(
-                    week_df,
+                    analytics_res["cat_summary_df"],
                     column_config={
-                        "Week": st.column_config.TextColumn("Week"),
-                        "Signals": st.column_config.NumberColumn("Signals", format="%d"),
+                        "Category": st.column_config.TextColumn("Category"),
+                        "Signals_4W": st.column_config.NumberColumn("4W Signals", format="%d"),
                         "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
-                        "Categories": st.column_config.NumberColumn("Categories", format="%d"),
+                        "Actionable_Setups": st.column_config.NumberColumn("Actionable", format="%d"),
+                        "Avg_R2": st.column_config.NumberColumn("Avg R²", format="%.2f"),
+                        "Avg_RSI": st.column_config.NumberColumn("Avg RSI", format="%.1f"),
+                        "Avg_RVOL": st.column_config.NumberColumn("Avg RVOL", format="%.2fx"),
                     },
                     hide_index=True,
                     use_container_width=True,
                 )
-            else:
-                st.info("No dated entries available for weekly breakdown.")
+            with b_col2:
+                st.markdown("#### 🗓️ Weekly Signal Cadence (Last 4 Weeks)")
+                week_df = analytics_res["week_summary_df"]
+                if not week_df.empty:
+                    st.dataframe(
+                        week_df,
+                        column_config={
+                            "Week": st.column_config.TextColumn("Week"),
+                            "Signals": st.column_config.NumberColumn("Signals", format="%d"),
+                            "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
+                            "Categories": st.column_config.NumberColumn("Categories", format="%d"),
+                        },
+                        hide_index=True,
+                        use_container_width=True,
+                    )
+                else:
+                    st.info("No dated entries available for weekly breakdown.")
