@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import os
 import re
@@ -221,6 +221,59 @@ LIVE_STREAM_HIDDEN_COLUMNS = {
     "DMA_200",
     "Pct_Below_20DMA",
     "Pct_Above_200DMA",
+}
+
+EXCLUDED_BANK_PSU_SYMBOLS = {
+    "HDFCBANK",
+    "ICICIBANK",
+    "SBIN",
+    "AXISBANK",
+    "KOTAKBANK",
+    "INDUSINDBK",
+    "BANKBARODA",
+    "PNB",
+    "IDFCFIRSTB",
+    "FEDERALBNK",
+    "BANDHANBNK",
+    "AUBANK",
+    "RBLBANK",
+    "YESBANK",
+    "CANBK",
+    "UNIONBANK",
+    "INDIANB",
+    "BANKINDIA",
+    "MAHABANK",
+    "UCOBANK",
+    "CENTRALBK",
+    "IOB",
+    "PSB",
+    "NTPC",
+    "POWERGRID",
+    "COALINDIA",
+    "IOC",
+    "BPCL",
+    "HPCL",
+    "GAIL",
+    "ONGC",
+    "OIL",
+    "HAL",
+    "BEL",
+    "BHEL",
+    "RECLTD",
+    "PFC",
+    "IRCTC",
+    "RVNL",
+    "IRFC",
+    "CONCOR",
+    "NMDC",
+    "SAIL",
+    "VEDL",
+    "NHPC",
+    "SJVN",
+    " CochinShip",
+    "COCHINSHIP",
+    "MAZDOCK",
+    "BDL",
 }
 
 
@@ -880,7 +933,300 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
 
 
 # -----------------------------------------------------------------------------
-# 2B. COLUMN COLOR CONVENTIONS (TURNOVER, MCAP, VOL, 1W VOL)
+# 2B. 4-WEEK CROSS-CATEGORY ANALYTICS & STOCK RECOMMENDATION ENGINE
+# -----------------------------------------------------------------------------
+def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
+    s_up = str(sym or "").upper().strip()
+    if not s_up:
+        return False
+    if s_up in EXCLUDED_BANK_PSU_SYMBOLS:
+        return True
+    meta = f"{sector} {industry}".upper()
+    if "BANK" in meta or "PSU" in meta:
+        return True
+    return False
+
+
+def _build_four_week_analytics(
+    sig_df: pd.DataFrame, live_df: pd.DataFrame, exclude_bank_psu: bool = True
+) -> dict:
+    combined_records: list[dict] = []
+    parsed_dates: list[pd.Timestamp] = []
+
+    if sig_df is not None and not sig_df.empty:
+        for _, r in sig_df.iterrows():
+            sym = str(r.get("Symbol", "")).strip().upper()
+            if not sym:
+                continue
+            dt_val = pd.to_datetime(r.get("Date", ""), errors="coerce")
+            if pd.notna(dt_val):
+                parsed_dates.append(dt_val)
+            combined_records.append({
+                "Source": "Signals",
+                "Category": str(r.get("Strategy", "Uncategorized")).strip() or "Uncategorized",
+                "Action": str(r.get("Action", "")).strip(),
+                "Symbol": sym,
+                "Date": str(r.get("Date", "")).strip(),
+                "Parsed_Date": dt_val,
+                "Hits": float(r.get("Hits", 1) or 1),
+                "LTP": float(r.get("LTP", 0.0) or 0.0),
+                "SL": float(r.get("SL", 0.0) or 0.0),
+                "Risk_Pct": float(r.get("Risk_Pct", 0.0) or 0.0),
+                "R2": float(r.get("R2", 0.0) or 0.0),
+                "RSI": float(r.get("RSI", 0.0) or 0.0),
+                "Turnover": float(r.get("Turnover", 0.0) or 0.0),
+                "Vol": float(r.get("Vol", 0.0) or 0.0),
+                "Vol_1W": float(r.get("1W_Vol", 0.0) or 0.0),
+                "RVOL": 0.0,
+                "Sector": "",
+                "Industry": "",
+            })
+
+    if live_df is not None and not live_df.empty:
+        sym_col = next(
+            (c for c in ["Symbol", "Ticker", "Stock"] if c in live_df.columns), None
+        )
+        for _, r in live_df.iterrows():
+            sym = (
+                _extract_symbol_from_link(r.get(sym_col, ""))
+                if sym_col
+                else ""
+            ).strip().upper()
+            if not sym:
+                continue
+            dt_val = pd.to_datetime(r.get("Date", ""), errors="coerce")
+            if pd.notna(dt_val):
+                parsed_dates.append(dt_val)
+            rsi_val = float(r.get("RSI_14", r.get("RSI", 0.0)) or 0.0)
+            vol_val = float(r.get("Volume", r.get("Vol", 0.0)) or 0.0)
+            rvol_val = float(
+                r.get("Vol_Ratio_20D", r.get("Vol_Ratio", r.get("RVOL", 0.0))) or 0.0
+            )
+            ltp_val = float(r.get("Close", r.get("LTP", r.get("Price", 0.0))) or 0.0)
+            cat_val = str(r.get("Category", "Live")).strip() or "Live"
+            combined_records.append({
+                "Source": "Live Stream",
+                "Category": f"Live: {cat_val}",
+                "Action": str(r.get("Action", cat_val)).strip(),
+                "Symbol": sym,
+                "Date": str(r.get("Date", "")).strip(),
+                "Parsed_Date": dt_val,
+                "Hits": float(r.get("Day_Hits", 1) or 1),
+                "LTP": ltp_val,
+                "SL": 0.0,
+                "Risk_Pct": 0.0,
+                "R2": 0.0,
+                "RSI": rsi_val,
+                "Turnover": float(r.get("Turnover", 0.0) or 0.0),
+                "Vol": vol_val,
+                "Vol_1W": 0.0,
+                "RVOL": rvol_val,
+                "Sector": str(r.get("Sector", "")).strip(),
+                "Industry": str(r.get("Industry", "")).strip(),
+            })
+
+    if not combined_records:
+        return {"empty": True}
+
+    all_4w_df = pd.DataFrame(combined_records)
+    anchor_date = max(parsed_dates) if parsed_dates else pd.Timestamp.now().normalize()
+    cutoff_date = anchor_date - timedelta(days=28)
+
+    w4_df = all_4w_df[
+        all_4w_df["Parsed_Date"].isna() | (all_4w_df["Parsed_Date"] >= cutoff_date)
+    ].copy()
+    if w4_df.empty:
+        w4_df = all_4w_df.copy()
+
+    if exclude_bank_psu:
+        w4_df = w4_df[
+            ~w4_df.apply(
+                lambda x: _is_bank_or_psu(x["Symbol"], x["Sector"], x["Industry"]),
+                axis=1,
+            )
+        ].copy()
+
+    if w4_df.empty:
+        return {"empty": True, "window_start": cutoff_date.strftime("%Y-%m-%d"), "window_end": anchor_date.strftime("%Y-%m-%d")}
+
+    # Category summary across last 4 weeks
+    cat_rows = []
+    for cat_name, grp in w4_df.groupby("Category"):
+        ready_cnt = int(
+            grp["Action"].str.contains("Ready|Breakout|Reclaim|Buy|Confirm", case=False, na=False).sum()
+        )
+        avg_r2 = float(grp.loc[grp["R2"] > 0, "R2"].mean()) if (grp["R2"] > 0).any() else 0.0
+        avg_rsi = float(grp.loc[grp["RSI"] > 0, "RSI"].mean()) if (grp["RSI"] > 0).any() else 0.0
+        avg_rvol = float(grp.loc[grp["RVOL"] > 0, "RVOL"].mean()) if (grp["RVOL"] > 0).any() else 0.0
+        cat_rows.append({
+            "Category": cat_name,
+            "Signals_4W": int(len(grp)),
+            "Unique_Stocks": int(grp["Symbol"].nunique()),
+            "Actionable_Setups": ready_cnt,
+            "Avg_R2": round(avg_r2, 2),
+            "Avg_RSI": round(avg_rsi, 1),
+            "Avg_RVOL": round(avg_rvol, 2),
+        })
+    cat_summary_df = pd.DataFrame(cat_rows).sort_values(
+        by=["Signals_4W", "Actionable_Setups"], ascending=[False, False]
+    )
+
+    # Weekly cadence across the 4-week window
+    dated_only = w4_df[w4_df["Parsed_Date"].notna()].copy()
+    if not dated_only.empty:
+        dated_only["Week_Bucket"] = (
+            ((anchor_date - dated_only["Parsed_Date"]).dt.days // 7).clip(0, 3)
+        )
+        week_labels = {
+            3: "Week 1 (22–28d ago)",
+            2: "Week 2 (15–21d ago)",
+            1: "Week 3 (8–14d ago)",
+            0: "Week 4 (Latest 7d)",
+        }
+        dated_only["Week"] = dated_only["Week_Bucket"].map(week_labels)
+        week_summary_df = (
+            dated_only.groupby(["Week_Bucket", "Week"], as_index=False)
+            .agg(
+                Signals=("Symbol", "count"),
+                Unique_Stocks=("Symbol", "nunique"),
+                Categories=("Category", "nunique"),
+            )
+            .sort_values("Week_Bucket", ascending=False)[
+                ["Week", "Signals", "Unique_Stocks", "Categories"]
+            ]
+        )
+    else:
+        week_summary_df = pd.DataFrame(columns=["Week", "Signals", "Unique_Stocks", "Categories"])
+
+    # Candidate scoring over the last 4 weeks
+    max_cat_count = max(1, int(w4_df["Category"].nunique()))
+    max_sig_per_sym = max(1, int(w4_df.groupby("Symbol").size().max()))
+    max_turnover = max(1.0, float(w4_df["Turnover"].max()))
+
+    scored_rows = []
+    for sym, grp in w4_df.groupby("Symbol"):
+        grp_sorted = grp.sort_values(by=["Parsed_Date", "Hits"], ascending=[True, True])
+        latest = grp_sorted.iloc[-1]
+
+        cat_list = sorted(grp["Category"].unique().tolist())
+        cat_count = len(cat_list)
+        total_events = int(len(grp))
+        max_hits = float(grp["Hits"].max())
+        actionable_events = int(
+            grp["Action"]
+            .str.contains("Ready|Breakout|Reclaim|Buy|Confirm", case=False, na=False)
+            .sum()
+        )
+        recent_7d_events = int(
+            (
+                grp["Parsed_Date"].notna()
+                & ((anchor_date - grp["Parsed_Date"]).dt.days <= 7)
+            ).sum()
+        )
+
+        r2_vals = grp.loc[grp["R2"] > 0, "R2"]
+        best_r2 = float(r2_vals.max()) if not r2_vals.empty else 0.0
+
+        rsi_vals = grp.loc[grp["RSI"] > 0, "RSI"]
+        latest_rsi = float(rsi_vals.iloc[-1]) if not rsi_vals.empty else 50.0
+
+        rvol_vals = grp.loc[grp["RVOL"] > 0, "RVOL"]
+        best_rvol = float(rvol_vals.max()) if not rvol_vals.empty else 0.0
+
+        vol_ratio_1w = (
+            float(latest["Vol"]) / float(latest["Vol_1W"])
+            if float(latest["Vol"]) > 0 and float(latest["Vol_1W"]) > 0
+            else 0.0
+        )
+        turnover_val = float(grp["Turnover"].max())
+        ltp_val = float(latest["LTP"])
+        sl_val = float(latest["SL"])
+        risk_pct_val = float(latest["Risk_Pct"])
+
+        # Composite upside potential score (0 - 100 scale)
+        confluence_pts = min(30.0, (cat_count / min(4.0, float(max_cat_count))) * 22.0 + min(8.0, (total_events - 1) * 2.0))
+        action_pts = min(22.0, actionable_events * 7.5 + recent_7d_events * 3.0)
+        trend_pts = min(18.0, best_r2 * 18.0)
+
+        # Favor bullish continuation RSI (48-72); penalize >82 overbought stretch
+        if 50.0 <= latest_rsi <= 72.0:
+            rsi_pts = 14.0
+        elif 42.0 <= latest_rsi < 50.0 or 72.0 < latest_rsi <= 80.0:
+            rsi_pts = 9.0
+        elif latest_rsi > 80.0:
+            rsi_pts = 4.0
+        else:
+            rsi_pts = 5.0
+
+        vol_signal = max(best_rvol / 2.0, vol_ratio_1w / 1.5)
+        vol_pts = min(10.0, max(0.0, vol_signal * 6.0))
+        liq_pts = min(6.0, (turnover_val / max_turnover) * 6.0)
+
+        total_score = round(
+            confluence_pts + action_pts + trend_pts + rsi_pts + vol_pts + liq_pts, 1
+        )
+
+        reasons = []
+        if cat_count >= 2:
+            reasons.append(f"{cat_count} categories ({', '.join(cat_list[:3])})")
+        else:
+            reasons.append(f"{cat_list[0]}")
+        if actionable_events > 0:
+            reasons.append(f"{actionable_events} actionable setup(s)")
+        if recent_7d_events > 0:
+            reasons.append(f"{recent_7d_events} alert(s) in last 7d")
+        if best_r2 >= 0.4:
+            reasons.append(f"smooth trend R² {best_r2:.2f}")
+        if 50.0 <= latest_rsi <= 72.0:
+            reasons.append(f"healthy momentum RSI {latest_rsi:.0f}")
+        if best_rvol >= 1.5 or vol_ratio_1w >= 1.3:
+            spike_txt = f"RVOL {best_rvol:.2f}x" if best_rvol >= 1.5 else f"Vol {vol_ratio_1w:.2f}x 1W avg"
+            reasons.append(spike_txt)
+
+        scored_rows.append({
+            "Score": total_score,
+            "Symbol": sym,
+            "Chart": _build_tv_link(sym),
+            "Categories_Count": cat_count,
+            "Categories": ", ".join(cat_list),
+            "Events_4W": total_events,
+            "Actionable_4W": actionable_events,
+            "Last_7D_Hits": recent_7d_events,
+            "Max_Hits": int(max_hits),
+            "Best_R2": round(best_r2, 2),
+            "Latest_RSI": round(latest_rsi, 1),
+            "Best_RVOL": round(best_rvol, 2),
+            "LTP": round(ltp_val, 2),
+            "SL": round(sl_val, 2),
+            "Risk_Pct": round(risk_pct_val, 1),
+            "Turnover_Cr": round(turnover_val, 1),
+            "Latest_Date": str(latest["Date"]),
+            "Rationale": " • ".join(reasons),
+        })
+
+    ranked_df = pd.DataFrame(scored_rows).sort_values(
+        by=["Score", "Categories_Count", "Actionable_4W", "Events_4W"],
+        ascending=[False, False, False, False],
+    ).reset_index(drop=True)
+
+    multi_cat_stocks = int((ranked_df["Categories_Count"] >= 2).sum())
+
+    return {
+        "empty": False,
+        "window_start": cutoff_date.strftime("%Y-%m-%d"),
+        "window_end": anchor_date.strftime("%Y-%m-%d"),
+        "total_signals_4w": int(len(w4_df)),
+        "unique_symbols_4w": int(w4_df["Symbol"].nunique()),
+        "categories_4w": int(w4_df["Category"].nunique()),
+        "multi_cat_stocks_4w": multi_cat_stocks,
+        "cat_summary_df": cat_summary_df,
+        "week_summary_df": week_summary_df,
+        "ranked_df": ranked_df,
+    }
+
+
+# -----------------------------------------------------------------------------
+# 2C. COLUMN COLOR CONVENTIONS (TURNOVER, MCAP, VOL, 1W VOL)
 # -----------------------------------------------------------------------------
 def style_signal_columns(df: pd.DataFrame):
     def _style_row(row):
@@ -1060,12 +1406,13 @@ k4.metric(
     "Liquidity Sweeps", int((df_view["Strategy"] == "Liquidity Sweep").sum())
 )
 
-tab_signals, tab_live_stream, tab_cards, tab_watchlist, tab_notes = st.tabs([
+tab_signals, tab_live_stream, tab_cards, tab_watchlist, tab_notes, tab_analytics = st.tabs([
     f"Signals ({len(df_view)})",
     f"Live Stream ({len(df_live_all)})",
     f"Cards ({len(df_view)})",
     f"Watchlist ({len(st.session_state.watchlist)})",
     f"Notes ({len(st.session_state.notes)})",
+    "Analytics",
 ])
 
 with tab_signals:
@@ -1790,3 +2137,152 @@ with tab_notes:
                     + "</tbody></table></div>",
                     unsafe_allow_html=True,
                 )
+
+with tab_analytics:
+    st.markdown("### 📈 4-Week Cross-Category Analytics & Upside Pick")
+    a_opt1, a_opt2 = st.columns([3, 1])
+    with a_opt1:
+        st.caption(
+            "Analyzes all signals and live categories across a rolling 4-week (28-day) window to surface multi-category confluence, weekly momentum, and top near-term upside candidates."
+        )
+    with a_opt2:
+        exclude_bp = st.checkbox(
+            "Exclude Banks & PSUs",
+            value=True,
+            key="analytics_exclude_bank_psu",
+        )
+
+    analytics_res = _build_four_week_analytics(
+        df_all, df_live_all, exclude_bank_psu=exclude_bp
+    )
+
+    if analytics_res.get("empty"):
+        st.info("No signal data available in the 4-week window for analytics.")
+    else:
+        st.caption(
+            f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}`"
+        )
+
+        ak1, ak2, ak3, ak4 = st.columns(4)
+        ak1.metric("4W Total Signals", analytics_res["total_signals_4w"])
+        ak2.metric("4W Unique Stocks", analytics_res["unique_symbols_4w"])
+        ak3.metric("Categories Analyzed", analytics_res["categories_4w"])
+        ak4.metric("Multi-Category Stocks", analytics_res["multi_cat_stocks_4w"])
+
+        ranked_df = analytics_res["ranked_df"]
+        winner = ranked_df.iloc[0]
+
+        with st.container(border=True):
+            w_left, w_right = st.columns([3.6, 1.4])
+            with w_left:
+                st.markdown(
+                    f"#### 🏆 Top Immediate-Upside Pick: [{winner['Symbol']} ↗]({winner['Chart']}) — Score `{winner['Score']}/100`"
+                )
+                meta_bits = [f"Categories: **{winner['Categories']}**"]
+                if winner["LTP"] > 0:
+                    meta_bits.append(f"LTP: **₹{winner['LTP']:,.2f}**")
+                if winner["SL"] > 0:
+                    meta_bits.append(
+                        f"SL: **₹{winner['SL']:,.2f}** ({winner['Risk_Pct']:.1f}%)"
+                    )
+                if winner["Latest_RSI"] > 0:
+                    meta_bits.append(f"RSI: **{winner['Latest_RSI']:.0f}**")
+                if winner["Turnover_Cr"] > 0:
+                    meta_bits.append(f"Turnover: **₹{winner['Turnover_Cr']:,.1f} Cr**")
+                st.markdown(" | ".join(meta_bits))
+                st.caption(f"**Why it stands out:** {winner['Rationale']}")
+                st.caption(
+                    "Note: Quantitative signal ranking is based on historical sheet metrics and momentum/confluence heuristics—confirm price action, volume, and risk sizing before entry."
+                )
+            with w_right:
+                is_win_watched = winner["Symbol"] in st.session_state.watchlist
+                if st.button(
+                    "★ In Watchlist" if is_win_watched else "☆ Add Pick to Watchlist",
+                    key="analytics_winner_wl_btn",
+                    type="primary" if not is_win_watched else "secondary",
+                    use_container_width=True,
+                ):
+                    if is_win_watched:
+                        st.session_state.watchlist.remove(winner["Symbol"])
+                    else:
+                        st.session_state.watchlist.append(winner["Symbol"])
+                    save_watchlist_synced(st.session_state.watchlist)
+                    st.rerun()
+
+        st.markdown("#### 🥇 Top 10 Ranked Stocks (4-Week Upside Score)")
+        top10_df = ranked_df.head(10)[
+            [
+                "Score",
+                "Symbol",
+                "Chart",
+                "Categories_Count",
+                "Categories",
+                "Events_4W",
+                "Actionable_4W",
+                "Last_7D_Hits",
+                "Best_R2",
+                "Latest_RSI",
+                "Best_RVOL",
+                "LTP",
+                "SL",
+                "Turnover_Cr",
+                "Latest_Date",
+            ]
+        ].copy()
+        st.dataframe(
+            top10_df,
+            column_config={
+                "Score": st.column_config.NumberColumn("Score", format="%.1f"),
+                "Symbol": st.column_config.TextColumn("Symbol"),
+                "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
+                "Categories": st.column_config.TextColumn("Categories"),
+                "Events_4W": st.column_config.NumberColumn("4W Alerts", format="%d"),
+                "Actionable_4W": st.column_config.NumberColumn("Actionable", format="%d"),
+                "Last_7D_Hits": st.column_config.NumberColumn("Last 7d", format="%d"),
+                "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
+                "Latest_RSI": st.column_config.NumberColumn("RSI", format="%.1f"),
+                "Best_RVOL": st.column_config.NumberColumn("Best RVOL", format="%.2fx"),
+                "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
+                "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
+                "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
+                "Latest_Date": st.column_config.TextColumn("Latest Date"),
+            },
+            hide_index=True,
+            use_container_width=True,
+        )
+
+        b_col1, b_col2 = st.columns([2.4, 1.6], gap="medium")
+        with b_col1:
+            st.markdown("#### 📊 4-Week Performance by Category / Strategy")
+            st.dataframe(
+                analytics_res["cat_summary_df"],
+                column_config={
+                    "Category": st.column_config.TextColumn("Category"),
+                    "Signals_4W": st.column_config.NumberColumn("4W Signals", format="%d"),
+                    "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
+                    "Actionable_Setups": st.column_config.NumberColumn("Actionable", format="%d"),
+                    "Avg_R2": st.column_config.NumberColumn("Avg R²", format="%.2f"),
+                    "Avg_RSI": st.column_config.NumberColumn("Avg RSI", format="%.1f"),
+                    "Avg_RVOL": st.column_config.NumberColumn("Avg RVOL", format="%.2fx"),
+                },
+                hide_index=True,
+                use_container_width=True,
+            )
+        with b_col2:
+            st.markdown("#### 🗓️ Weekly Signal Cadence (Last 4 Weeks)")
+            week_df = analytics_res["week_summary_df"]
+            if not week_df.empty:
+                st.dataframe(
+                    week_df,
+                    column_config={
+                        "Week": st.column_config.TextColumn("Week"),
+                        "Signals": st.column_config.NumberColumn("Signals", format="%d"),
+                        "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
+                        "Categories": st.column_config.NumberColumn("Categories", format="%d"),
+                    },
+                    hide_index=True,
+                    use_container_width=True,
+                )
+            else:
+                st.info("No dated entries available for weekly breakdown.")
