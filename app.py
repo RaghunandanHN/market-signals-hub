@@ -188,6 +188,7 @@ AI_SNAPSHOT_HEADERS = [
     "Verdict",
     "AI_Score",
     "Symbol",
+    "Source_Tag",
     "Trend",
     "Momentum",
     "Risk_Check",
@@ -482,6 +483,7 @@ def save_ai_snapshot_synced(
             "Verdict": str(r.get("Verdict", "")).strip(),
             "AI_Score": round(float(r.get("AI_Score", 0.0) or 0.0), 1),
             "Symbol": sym,
+            "Source_Tag": str(r.get("Source_Tag", "")).strip(),
             "Trend": str(r.get("Trend", "")).strip(),
             "Momentum": str(r.get("Momentum", "")).strip(),
             "Risk_Check": str(r.get("Risk_Check", "")).strip(),
@@ -761,6 +763,23 @@ def _normalize_signals(raw_df: pd.DataFrame) -> pd.DataFrame:
         lambda sym: f"https://www.tradingview.com/chart/{TRADINGVIEW_LAYOUT_ID}/?symbol=NSE:{sym}&interval=D"
     )
     return df
+
+
+def _get_gspread_client(sa_file: str):
+    if os.path.exists(sa_file):
+        return gspread.service_account(filename=sa_file)
+    try:
+        if "gcp_service_account" in st.secrets:
+            return gspread.service_account_from_dict(
+                dict(st.secrets["gcp_service_account"])
+            )
+        if "service_account" in st.secrets:
+            return gspread.service_account_from_dict(
+                dict(st.secrets["service_account"])
+            )
+    except Exception:
+        pass
+    return None
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -1071,7 +1090,7 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
 
 
 # -----------------------------------------------------------------------------
-# 2B. DIRECT YAHOO CHART API (NO YFINANCE) + STRICT ANTI-HALLUCINATION GEMINI VETTING
+# 2B. DIRECT YAHOO CHART API + STRICT ANTI-HALLUCINATION GEMINI VETTING
 # -----------------------------------------------------------------------------
 def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
     s_up = str(sym or "").upper().strip()
@@ -1157,7 +1176,7 @@ def _fetch_nse_live_metrics_urllib(
         "Accept": "application/json,text/plain,*/*",
     }
 
-    for sym in symbols_tuple[:15]:
+    for sym in symbols_tuple[:18]:
         clean_sym = str(sym or "").strip().upper()
         if not clean_sym:
             continue
@@ -1385,6 +1404,8 @@ def _build_four_week_ai_analytics(
                 parsed_dates.append(dt_val)
             combined_records.append({
                 "Source": "Signals",
+                "Raw_Category": str(r.get("Strategy", "Uncategorized")).strip()
+                or "Uncategorized",
                 "Category": str(r.get("Strategy", "Uncategorized")).strip()
                 or "Uncategorized",
                 "Action": str(r.get("Action", "")).strip(),
@@ -1432,6 +1453,7 @@ def _build_four_week_ai_analytics(
             cat_val = str(r.get("Category", "Live")).strip() or "Live"
             combined_records.append({
                 "Source": "Live Stream",
+                "Raw_Category": cat_val,
                 "Category": f"Live: {cat_val}",
                 "Action": str(r.get("Action", cat_val)).strip(),
                 "Symbol": sym,
@@ -1577,6 +1599,19 @@ def _build_four_week_ai_analytics(
             ).sum()
         )
 
+        has_signals_sheet = bool((grp["Source"] == "Signals").any())
+        live_grp = grp[grp["Source"] == "Live Stream"]
+        has_live_sheet = bool(not live_grp.empty)
+        live_cats_list = sorted(
+            live_grp["Raw_Category"].replace("", pd.NA).dropna().unique().tolist()
+        )
+        if has_signals_sheet and has_live_sheet:
+            source_tag = f"Signals+Live ({', '.join(live_cats_list[:3])})"
+        elif has_live_sheet:
+            source_tag = f"Live Only ({', '.join(live_cats_list[:3])})"
+        else:
+            source_tag = "Signals Only"
+
         r2_vals = grp.loc[grp["R2"] > 0, "R2"]
         best_r2 = float(r2_vals.max()) if not r2_vals.empty else 0.0
 
@@ -1594,7 +1629,6 @@ def _build_four_week_ai_analytics(
         turnover_val = float(grp["Turnover"].max())
         ltp_val = float(latest["LTP"])
 
-        # Prefer latest row with a valid SL (> 0)
         sl_rows = grp_sorted[grp_sorted["SL"] > 0.0]
         if not sl_rows.empty:
             sl_val = float(sl_rows.iloc[-1]["SL"])
@@ -1645,6 +1679,8 @@ def _build_four_week_ai_analytics(
             "Pre_Score": pre_score,
             "Symbol": sym,
             "Chart": _build_tv_link(sym),
+            "Has_Live_Sheet": has_live_sheet,
+            "Source_Tag": source_tag,
             "Categories_Count": cat_count,
             "Categories": ", ".join(cat_list),
             "Events_4W": total_events,
@@ -1673,7 +1709,34 @@ def _build_four_week_ai_analytics(
         reverse=True,
     )
 
-    top_pool = base_candidates[:12]
+    # Reserve dedicated slots for top 'Signals' worksheet-tab stocks so they are always scrutinized by AI
+    live_ranked = sorted(
+        [c for c in base_candidates if c["Has_Live_Sheet"]],
+        key=lambda x: (
+            x["Sheet_RVOL"],
+            x["Actionable_4W"],
+            x["Events_4W"],
+            x["Turnover_Cr"],
+            x["Pre_Score"],
+        ),
+        reverse=True,
+    )
+
+    top_pool: list[dict] = []
+    seen_syms: set[str] = set()
+
+    for lc in live_ranked[:5]:
+        if lc["Symbol"] not in seen_syms:
+            top_pool.append(lc)
+            seen_syms.add(lc["Symbol"])
+
+    for bc in base_candidates:
+        if len(top_pool) >= 14:
+            break
+        if bc["Symbol"] not in seen_syms:
+            top_pool.append(bc)
+            seen_syms.add(bc["Symbol"])
+
     live_nse_map, live_fetched_cnt = _fetch_nse_live_metrics_urllib(
         tuple(c["Symbol"] for c in top_pool)
     )
@@ -1686,7 +1749,6 @@ def _build_four_week_ai_analytics(
         ref_px = live_px if live_px > 0 else c["Signal_LTP"]
         sl_px = c["Signal_SL"]
 
-        # Exact stop-loss risk% and 1:1.25R target computed strictly in Python
         if ref_px > 0 and 0 < sl_px < ref_px:
             sl_risk_pct = round(((ref_px - sl_px) / ref_px) * 100.0, 2)
             target_1_25r = round(ref_px + 1.25 * (ref_px - sl_px), 2)
@@ -1712,6 +1774,8 @@ def _build_four_week_ai_analytics(
 
         enriched_candidates.append({
             "symbol": sym,
+            "source_tag": c["Source_Tag"],
+            "has_live_sheet": c["Has_Live_Sheet"],
             "categories_count": c["Categories_Count"],
             "categories": c["Categories"],
             "events_4w": c["Events_4W"],
@@ -1786,7 +1850,6 @@ def _build_four_week_ai_analytics(
                 if ai_info["ai_score"] > 0
                 else item["_pre_score"]
             )
-            # Enforce strict risk guardrail so missing/broken SL is never marked QUALIFIED
             if not has_valid_sl and verdict == "QUALIFIED":
                 verdict = "WATCH"
             trend_chk = ai_info["trend_check"]
@@ -1819,6 +1882,7 @@ def _build_four_week_ai_analytics(
             "AI_Score": score,
             "Symbol": sym,
             "Chart": item["_chart"],
+            "Source_Tag": item["source_tag"],
             "Trend": trend_chk,
             "Momentum": mom_chk,
             "Risk_Check": risk_chk,
@@ -1864,6 +1928,10 @@ def _build_four_week_ai_analytics(
         else scrutinized_df.iloc[0]
     )
 
+    live_scrutinized_count = int(
+        scrutinized_df["Source_Tag"].str.contains("Live", case=False, na=False).sum()
+    )
+
     return {
         "empty": False,
         "window_start": window_start_str,
@@ -1872,6 +1940,7 @@ def _build_four_week_ai_analytics(
         "unique_symbols_4w": int(w4_df["Symbol"].nunique()),
         "categories_4w": int(w4_df["Category"].nunique()),
         "qualified_count": int(len(qualified_any)),
+        "live_scrutinized_count": live_scrutinized_count,
         "live_fetched_cnt": live_fetched_cnt,
         "ai_status_msg": ai_status_msg,
         "ai_verified": ai_verified,
@@ -2906,8 +2975,9 @@ with tab_analytics:
                 st.markdown(
                     f"#### 🏆 Saved Pick ({target_date}): [{w_row['Symbol']} ↗]({w_row['Chart']}) — `{w_row['Verdict']}` (`{w_row['AI_Score']}/100`)"
                 )
+                w_src = str(w_row.get("Source_Tag", "")).strip()
                 st.markdown(
-                    f"Trend: **{w_row['Trend']}** | Momentum: **{w_row['Momentum']}** | Risk: **{w_row['Risk_Check']}** | "
+                    f"Source: **{w_src or 'N/A'}** | Trend: **{w_row['Trend']}** | Momentum: **{w_row['Momentum']}** | Risk: **{w_row['Risk_Check']}** | "
                     f"Live Px: **₹{w_row['Live_Price']:,.2f}** | SL: **₹{w_row['Stop_Loss']:,.2f}** (`{w_row['SL_Risk_Pct']:.2f}%`) | "
                     f"Target 1.25R: **₹{w_row['Target_1_25R']:,.2f}**"
                 )
@@ -2923,6 +2993,7 @@ with tab_analytics:
                 "AI_Score",
                 "Symbol",
                 "Chart",
+                "Source_Tag",
                 "Trend",
                 "Momentum",
                 "Risk_Check",
@@ -2946,6 +3017,7 @@ with tab_analytics:
                     "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
                     "Symbol": st.column_config.TextColumn("Symbol"),
                     "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                    "Source_Tag": st.column_config.TextColumn("Source Tag"),
                     "Trend": st.column_config.TextColumn("Trend"),
                     "Momentum": st.column_config.TextColumn("Momentum"),
                     "Risk_Check": st.column_config.TextColumn("Risk"),
@@ -2978,7 +3050,6 @@ with tab_analytics:
             winner = analytics_res["winning_pick"]
             scr_df = analytics_res["scrutinized_df"].copy()
 
-            # Auto-save today's snapshot once per day (or when Re-Run & Save is clicked)
             force_save = bool(st.session_state.pop("force_save_ai_snapshot", False))
             already_saved_today = today_str in saved_snap_dates
             if analytics_res["ai_verified"] and (force_save or not already_saved_today):
@@ -2995,13 +3066,14 @@ with tab_analytics:
             status_prefix = "✅" if analytics_res["ai_verified"] else "⚠️"
             st.caption(
                 f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | "
-                f"**Live OHLCV Verified:** `{analytics_res['live_fetched_cnt']}` stocks (Yahoo Chart v8 API) | "
+                f"**'Signals' Tab Stocks Scrutinized:** `{analytics_res['live_scrutinized_count']}` | "
+                f"**Live OHLCV Verified:** `{analytics_res['live_fetched_cnt']}` | "
                 f"{status_prefix} {analytics_res['ai_status_msg']}"
             )
 
             ak1, ak2, ak3, ak4 = st.columns(4)
             ak1.metric("4W Total Signals", analytics_res["total_signals_4w"])
-            ak2.metric("4W Unique Stocks", analytics_res["unique_symbols_4w"])
+            ak2.metric("'Signals' Tab Scrutinized", analytics_res["live_scrutinized_count"])
             ak3.metric("AI Qualified Stocks", analytics_res["qualified_count"])
             ak4.metric("Saved Snapshots", len(saved_snap_dates))
 
@@ -3017,12 +3089,12 @@ with tab_analytics:
                         else f"Signal LTP: **₹{winner['LTP']:,.2f}**"
                     )
                     meta_bits = [
+                        f"Source: **{winner['Source_Tag']}**",
                         px_display,
                         f"SL: **₹{winner['SL']:,.2f}** (`{winner['SL_Risk_Pct']:.2f}%`)",
                         f"1.25R Target: **₹{winner['Target_1_25R']:,.2f}**",
                         f"RSI(14): **{winner['Latest_RSI']:.1f}**",
                         f"RVOL: **{winner['Best_RVOL']:.2f}x**",
-                        f"ATR%: **{winner['ATR_14_Pct']:.2f}%**",
                     ]
                     st.markdown(" | ".join(meta_bits))
                     st.caption(
@@ -3057,6 +3129,7 @@ with tab_analytics:
                 "AI_Score",
                 "Symbol",
                 "Chart",
+                "Source_Tag",
                 "Trend",
                 "Momentum",
                 "Risk_Check",
@@ -3084,6 +3157,7 @@ with tab_analytics:
                     "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
                     "Symbol": st.column_config.TextColumn("Symbol"),
                     "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                    "Source_Tag": st.column_config.TextColumn("Source Tag"),
                     "Trend": st.column_config.TextColumn("Trend"),
                     "Momentum": st.column_config.TextColumn("Momentum"),
                     "Risk_Check": st.column_config.TextColumn("Risk"),
