@@ -1304,7 +1304,7 @@ def _call_gemini_scrutiny_cached(
         f"Candidate JSON:\n{candidates_json}"
     )
 
-    models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"]
+    models = ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -1313,11 +1313,12 @@ def _call_gemini_scrutiny_cached(
         },
     }
     body_bytes = json.dumps(payload).encode("utf-8")
-    last_err = None
+    error_log: list[str] = []
 
     for key_idx, api_key in enumerate(GEMINI_KEYS, start=1):
         clean_key = str(api_key or "").strip()
         if not clean_key:
+            error_log.append(f"Key#{key_idx}: empty")
             continue
         for model_name in models:
             url = (
@@ -1369,20 +1370,33 @@ def _call_gemini_scrutiny_cached(
                             True,
                             model_name,
                         )
-                last_err = f"Key #{key_idx} ({model_name}) returned invalid JSON."
+                error_log.append(f"Key#{key_idx}/{model_name}: invalid or empty JSON")
             except urllib.error.HTTPError as http_err:
                 detail = ""
                 try:
-                    detail = http_err.read().decode("utf-8")[:140]
+                    raw_body = http_err.read().decode("utf-8")
+                    parsed_err = json.loads(raw_body)
+                    detail = (
+                        parsed_err.get("error", {}).get("message")
+                        or raw_body[:140]
+                    )
                 except Exception:
-                    pass
-                last_err = f"Key #{key_idx} ({model_name}) HTTP {http_err.code}: {detail}"
+                    detail = str(http_err.reason or "")[:120]
+                error_log.append(
+                    f"Key#{key_idx}/{model_name} HTTP {http_err.code}: {detail}"
+                )
             except Exception as exc:
-                last_err = f"Key #{key_idx} ({model_name}) error: {exc}"
+                error_log.append(f"Key#{key_idx}/{model_name}: {exc}")
+
+    # Deduplicate identical error messages so the banner stays crisp and readable
+    unique_errs = list(dict.fromkeys(error_log))
+    summary_err = " | ".join(unique_errs[:4])
+    if len(unique_errs) > 4:
+        summary_err += f" (+{len(unique_errs) - 4} more)"
 
     return (
         {},
-        f"Deterministic fallback active ({last_err or 'Gemini API unreachable'}).",
+        f"Deterministic fallback active — Gemini error(s): {summary_err or 'Gemini API unreachable'}.",
         False,
         "Deterministic Fallback",
     )
@@ -1709,7 +1723,6 @@ def _build_four_week_ai_analytics(
         reverse=True,
     )
 
-    # Reserve dedicated slots for top 'Signals' worksheet-tab stocks so they are always scrutinized by AI
     live_ranked = sorted(
         [c for c in base_candidates if c["Has_Live_Sheet"]],
         key=lambda x: (
