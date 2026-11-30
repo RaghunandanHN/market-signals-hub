@@ -108,6 +108,15 @@ st.markdown(
         border-color: #7dd3fc !important;
         color: #0369a1 !important;
       }
+      .notes-sym-link {
+        color: #0369a1 !important;
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 1.15rem;
+      }
+      .notes-sym-link:hover {
+        text-decoration: underline;
+      }
       .kv-align-table {
         width: 100%;
         border-collapse: collapse;
@@ -1664,6 +1673,15 @@ with tab_watchlist:
                             st.session_state.watchlist.remove(sym)
                             save_watchlist_synced(st.session_state.watchlist)
                             st.rerun()
+                    if st.button(
+                        "🗑️ Delete",
+                        key=f"wl_delete_card_{sym}",
+                        use_container_width=True,
+                    ):
+                        if sym in st.session_state.watchlist:
+                            st.session_state.watchlist.remove(sym)
+                            save_watchlist_synced(st.session_state.watchlist)
+                            st.rerun()
 
 with tab_notes:
     st.markdown("### 📝 Saved Signal Notes")
@@ -1715,7 +1733,31 @@ with tab_notes:
 
         with pane_right:
             with st.container(border=True):
-                st.markdown(f"### {active_note_sym}")
+                tv_href = _build_tv_link(active_note_sym)
+                hdr_col, del_col = st.columns([4.2, 0.8])
+                with hdr_col:
+                    st.markdown(
+                        f'<a class="notes-sym-link" href="{tv_href}" target="_blank" rel="noopener noreferrer">{active_note_sym} ↗</a>',
+                        unsafe_allow_html=True,
+                    )
+                with del_col:
+                    if st.button(
+                        "🗑️ Delete Note",
+                        key=f"delete_note_viewer_{active_note_sym}",
+                        use_container_width=True,
+                    ):
+                        st.session_state.notes.pop(active_note_sym, None)
+                        if st.session_state.editing_note_for == active_note_sym:
+                            st.session_state.editing_note_for = None
+                        remaining = [
+                            s for s in noted_syms if s != active_note_sym
+                        ]
+                        st.session_state.selected_note_viewer_sym = (
+                            remaining[0] if remaining else None
+                        )
+                        save_notes_synced(st.session_state.notes)
+                        st.rerun()
+
                 matched_tags = []
                 if not df_all.empty and "Symbol" in df_all.columns:
                     m_sig = df_all[df_all["Symbol"] == active_note_sym]
