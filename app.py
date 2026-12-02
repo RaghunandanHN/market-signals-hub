@@ -404,7 +404,11 @@ def _fetch_gemini_keys_from_sheet(
             ]
             for cell in ordered_cells:
                 token = str(cell or "").strip()
-                if token.startswith("AIza") and len(token) >= 25 and token not in keys:
+                if (
+                    (token.startswith("AIza") or token.startswith("AQ."))
+                    and len(token) >= 20
+                    and token not in keys
+                ):
                     keys.append(token)
 
         if not keys:
@@ -1356,12 +1360,15 @@ def _call_gemini_scrutiny_cached(
         for model_name in models:
             url = (
                 f"https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{model_name}:generateContent?key={clean_key}"
+                f"{model_name}:generateContent?key={urllib.parse.quote(clean_key, safe='')}"
             )
             req = urllib.request.Request(
                 url,
                 data=body_bytes,
-                headers={"Content-Type": "application/json"},
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": clean_key,
+                },
                 method="POST",
             )
             try:
@@ -1990,6 +1997,7 @@ def _build_four_week_ai_analytics(
         "qualified_count": int(len(qualified_any)),
         "live_scrutinized_count": live_scrutinized_count,
         "live_fetched_cnt": live_fetched_cnt,
+        "keys_loaded_count": len(sheet_gemini_keys),
         "ai_status_msg": ai_status_msg,
         "ai_verified": ai_verified,
         "ai_model_used": ai_model_used,
@@ -3115,6 +3123,7 @@ with tab_analytics:
             status_prefix = "✅" if analytics_res["ai_verified"] else "⚠️"
             st.caption(
                 f"**4-Week Window:** `{analytics_res['window_start']}` to `{analytics_res['window_end']}` | "
+                f"**Config Keys Loaded:** `{analytics_res['keys_loaded_count']}` | "
                 f"**'Signals' Tab Stocks Scrutinized:** `{analytics_res['live_scrutinized_count']}` | "
                 f"**Live OHLCV Verified:** `{analytics_res['live_fetched_cnt']}` | "
                 f"{status_prefix} {analytics_res['ai_status_msg']}"
