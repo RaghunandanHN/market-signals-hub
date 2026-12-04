@@ -392,7 +392,10 @@ def _fetch_gemini_keys_from_sheet(
         preferred_idx = [
             idx
             for idx, h in enumerate(headers_row)
-            if any(token in h for token in ["key_value", "value", "api_key", "gemini", "key"])
+            if any(
+                token in h
+                for token in ["key_value", "value", "api_key", "gemini", "key"]
+            )
             and "name" not in h
         ]
 
@@ -1105,10 +1108,26 @@ def _fetch_live_stream_df(
         else gc.open(sheet_name)
     )
     ws = sh.worksheet("Signals")
-    records = ws.get_all_records()
-    if not records:
+    all_vals = ws.get_all_values()
+    if not all_vals or len(all_vals) < 2:
         return pd.DataFrame()
-    return _normalize_live_stream(pd.DataFrame(records))
+
+    raw_headers = [str(h or "").strip() for h in all_vals[0]]
+    seen_counts: dict[str, int] = {}
+    unique_headers: list[str] = []
+    for idx, h in enumerate(raw_headers):
+        base = h if h else f"Unnamed_{idx + 1}"
+        cnt = seen_counts.get(base, 0) + 1
+        seen_counts[base] = cnt
+        unique_headers.append(base if cnt == 1 else f"{base}_{cnt}")
+
+    max_cols = len(unique_headers)
+    padded_rows = [
+        (r + [""] * max(0, max_cols - len(r)))[:max_cols]
+        for r in all_vals[1:]
+    ]
+    raw_df = pd.DataFrame(padded_rows, columns=unique_headers)
+    return _normalize_live_stream(raw_df)
 
 
 def load_live_stream() -> tuple[pd.DataFrame, str | None]:
@@ -1309,8 +1328,16 @@ def _call_gemini_scrutiny_cached(
     candidates_json: str,
 ) -> tuple[dict[str, dict], str, bool, str]:
     if not gemini_keys_tuple:
-        reason = config_err or f"No Gemini API keys configured in '{CONFIG_TAB_NAME}' tab."
-        return {}, f"Deterministic fallback active — {reason}", False, "Deterministic Fallback"
+        reason = (
+            config_err
+            or f"No Gemini API keys configured in '{CONFIG_TAB_NAME}' tab."
+        )
+        return (
+            {},
+            f"Deterministic fallback active — {reason}",
+            False,
+            "Deterministic Fallback",
+        )
 
     prompt = (
         "You are a strict institutional Indian NSE swing-trading risk & setup auditor.\n"
@@ -1387,7 +1414,11 @@ def _call_gemini_scrutiny_cached(
                     parsed.get("evaluations"), list
                 ):
                     eval_map: dict[str, dict] = {}
-                    top_sym = str(parsed.get("top_winner_symbol", "")).strip().upper()
+                    top_sym = (
+                        str(parsed.get("top_winner_symbol", ""))
+                        .strip()
+                        .upper()
+                    )
                     for item in parsed["evaluations"]:
                         if not isinstance(item, dict):
                             continue
@@ -1395,12 +1426,22 @@ def _call_gemini_scrutiny_cached(
                         if not s_key:
                             continue
                         eval_map[s_key] = {
-                            "verdict": str(item.get("verdict", "WATCH")).upper().strip(),
+                            "verdict": str(item.get("verdict", "WATCH"))
+                            .upper()
+                            .strip(),
                             "ai_score": float(item.get("ai_score", 0.0) or 0.0),
-                            "trend_check": str(item.get("trend_check", "CHECK")).strip(),
-                            "momentum_check": str(item.get("momentum_check", "CHECK")).strip(),
-                            "risk_check": str(item.get("risk_check", "CHECK")).strip(),
-                            "rationale": str(item.get("rationale", "")).strip(),
+                            "trend_check": str(
+                                item.get("trend_check", "CHECK")
+                            ).strip(),
+                            "momentum_check": str(
+                                item.get("momentum_check", "CHECK")
+                            ).strip(),
+                            "risk_check": str(
+                                item.get("risk_check", "CHECK")
+                            ).strip(),
+                            "rationale": str(
+                                item.get("rationale", "")
+                            ).strip(),
                             "is_gemini_winner": (s_key == top_sym),
                         }
                     if eval_map:
@@ -1410,7 +1451,9 @@ def _call_gemini_scrutiny_cached(
                             True,
                             model_name,
                         )
-                error_log.append(f"ConfigKey#{key_idx}/{model_name}: invalid or empty JSON")
+                error_log.append(
+                    f"ConfigKey#{key_idx}/{model_name}: invalid or empty JSON"
+                )
             except urllib.error.HTTPError as http_err:
                 detail = ""
                 try:
@@ -1481,7 +1524,8 @@ def _build_four_week_ai_analytics(
 
     if live_df is not None and not live_df.empty:
         sym_col = next(
-            (c for c in ["Symbol", "Ticker", "Stock"] if c in live_df.columns), None
+            (c for c in ["Symbol", "Ticker", "Stock"] if c in live_df.columns),
+            None,
         )
         for _, r in live_df.iterrows():
             sym = (
@@ -1855,12 +1899,14 @@ def _build_four_week_ai_analytics(
         })
 
     sheet_gemini_keys, config_key_err = load_gemini_keys_synced()
-    ai_eval_map, ai_status_msg, ai_verified, ai_model_used = _call_gemini_scrutiny_cached(
-        tuple(sheet_gemini_keys),
-        config_key_err,
-        window_start_str,
-        window_end_str,
-        json.dumps(enriched_candidates, ensure_ascii=False),
+    ai_eval_map, ai_status_msg, ai_verified, ai_model_used = (
+        _call_gemini_scrutiny_cached(
+            tuple(sheet_gemini_keys),
+            config_key_err,
+            window_start_str,
+            window_end_str,
+            json.dumps(enriched_candidates, ensure_ascii=False),
+        )
     )
 
     final_rows = []
@@ -1884,7 +1930,10 @@ def _build_four_week_ai_analytics(
         )
         det_trend = (
             "PASS"
-            if (above_ma_ok and (item["best_r2"] >= 0.35 or item["categories_count"] >= 2))
+            if (
+                above_ma_ok
+                and (item["best_r2"] >= 0.35 or item["categories_count"] >= 2)
+            )
             else "WEAK"
         )
         det_mom = (
@@ -1895,7 +1944,11 @@ def _build_four_week_ai_analytics(
         det_risk = (
             "PASS"
             if has_valid_sl
-            else ("NO_SL" if sl_px == 0.0 else ("STOPPED_OUT" if sl_px >= ref_px else "HIGH_RISK"))
+            else (
+                "NO_SL"
+                if sl_px == 0.0
+                else ("STOPPED_OUT" if sl_px >= ref_px else "HIGH_RISK")
+            )
         )
 
         if ai_info:
@@ -2111,7 +2164,9 @@ with st.sidebar:
                 args=("strat", available_strats, "chk_strat_"),
             )
         selected_strategies = [
-            s for s in available_strats if st.session_state.get(f"chk_strat_{s}", True)
+            s
+            for s in available_strats
+            if st.session_state.get(f"chk_strat_{s}", True)
         ]
 
         st.markdown("### Action Selection")
@@ -2130,7 +2185,9 @@ with st.sidebar:
                 args=("act", available_actions, "chk_act_"),
             )
         selected_actions = [
-            a for a in available_actions if st.session_state.get(f"chk_act_{a}", True)
+            a
+            for a in available_actions
+            if st.session_state.get(f"chk_act_{a}", True)
         ]
 
         st.markdown("### Smoothness Filter")
@@ -2204,13 +2261,13 @@ with tab_signals:
     else:
         table_df = (
             df_view[SIGNALS_TABLE_COLUMNS]
-            .sort_values(by=["Date", "Hits", "R2"], ascending=[False, False, False])
+            .sort_values(
+                by=["Date", "Hits", "R2"], ascending=[False, False, False]
+            )
             .copy()
         )
         raw_symbols_order = table_df["Symbol"].tolist()
-        table_df["Symbol"] = [
-            _build_tv_link(s) for s in raw_symbols_order
-        ]
+        table_df["Symbol"] = [_build_tv_link(s) for s in raw_symbols_order]
         table_df["Watchlist"] = [
             s in st.session_state.watchlist for s in raw_symbols_order
         ]
@@ -2234,7 +2291,9 @@ with tab_signals:
                 "Hits": st.column_config.NumberColumn("Hits", format="%d"),
                 "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
                 "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
-                "Risk_Pct": st.column_config.NumberColumn("Risk%", format="%.1f%%"),
+                "Risk_Pct": st.column_config.NumberColumn(
+                    "Risk%", format="%.1f%%"
+                ),
                 "Dist_Pct": st.column_config.NumberColumn(
                     "Dist to 52WH%", format="%.1f%%"
                 ),
@@ -2244,7 +2303,9 @@ with tab_signals:
                 "Turnover": st.column_config.NumberColumn(
                     "Turnover", format="₹%.1f Cr"
                 ),
-                "MCap": st.column_config.NumberColumn("MCap", format="₹%,.0f Cr"),
+                "MCap": st.column_config.NumberColumn(
+                    "MCap", format="₹%,.0f Cr"
+                ),
                 "Vol": st.column_config.NumberColumn("Vol", format="%d"),
                 "1W_Vol": st.column_config.NumberColumn("1W Vol", format="%d"),
                 "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
@@ -2287,7 +2348,11 @@ with tab_signals:
             chosen_note_sym = st.selectbox(
                 "Select Symbol to view / edit trade plan note:",
                 options=view_syms,
-                index=view_syms.index(default_sym) if default_sym in view_syms else 0,
+                index=(
+                    view_syms.index(default_sym)
+                    if default_sym in view_syms
+                    else 0
+                ),
                 label_visibility="collapsed",
                 key="quick_note_symbol_select",
             )
@@ -2303,7 +2368,9 @@ with tab_signals:
         ):
             with st.container(border=True):
                 st.markdown(f"**Trade Plan Note — {chosen_note_sym}**")
-                current_trade_note = st.session_state.notes.get(chosen_note_sym, "")
+                current_trade_note = st.session_state.notes.get(
+                    chosen_note_sym, ""
+                )
                 draft_note = st.text_area(
                     f"Trade plan note for {chosen_note_sym}",
                     value=current_trade_note,
@@ -2318,7 +2385,9 @@ with tab_signals:
                     key=f"save_inline_note_{chosen_note_sym}",
                 ):
                     if draft_note.strip():
-                        st.session_state.notes[chosen_note_sym] = draft_note.strip()
+                        st.session_state.notes[chosen_note_sym] = (
+                            draft_note.strip()
+                        )
                     else:
                         st.session_state.notes.pop(chosen_note_sym, None)
                     save_notes_synced(st.session_state.notes)
@@ -2367,7 +2436,9 @@ with tab_live_stream:
                 key="live_stream_category_filter",
             )
         with f_col3:
-            st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
+            st.markdown(
+                "<div style='height: 1.65rem;'></div>", unsafe_allow_html=True
+            )
             if st.button(
                 "🔄 Sync Live Stream",
                 use_container_width=True,
@@ -2446,7 +2517,9 @@ with tab_live_stream:
                 "MCap",
                 "Mcap",
             ]
-            lead_cols = [c for c in ["Date", "Symbol"] if c in df_live_view.columns]
+            lead_cols = [
+                c for c in ["Date", "Symbol"] if c in df_live_view.columns
+            ]
             mid_cols = [
                 c
                 for c in preferred_after_2nd
@@ -2457,7 +2530,9 @@ with tab_live_stream:
                 for c in df_live_view.columns
                 if c not in lead_cols and c not in mid_cols
             ]
-            display_live_df = df_live_view[lead_cols + mid_cols + tail_cols].copy()
+            display_live_df = df_live_view[
+                lead_cols + mid_cols + tail_cols
+            ].copy()
 
             display_live_df["Watchlist"] = live_sym_names.isin(
                 st.session_state.watchlist
@@ -2467,7 +2542,9 @@ with tab_live_stream:
             ).values
 
             live_disabled_cols = [
-                c for c in display_live_df.columns if c not in {"Watchlist", "Note"}
+                c
+                for c in display_live_df.columns
+                if c not in {"Watchlist", "Note"}
             ]
 
             live_col_config = {
@@ -2475,18 +2552,36 @@ with tab_live_stream:
                     "Symbol",
                     display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
                 ),
-                "Day_Hits": st.column_config.NumberColumn("Day Hits", format="%d"),
-                "Total_Hits": st.column_config.NumberColumn("Total Hits", format="%d"),
+                "Day_Hits": st.column_config.NumberColumn(
+                    "Day Hits", format="%d"
+                ),
+                "Total_Hits": st.column_config.NumberColumn(
+                    "Total Hits", format="%d"
+                ),
                 "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
                 "Note": st.column_config.CheckboxColumn("Note"),
             }
             for col in display_live_df.columns:
                 cl = col.lower()
-                if col in {"Symbol", "Day_Hits", "Total_Hits", "Watchlist", "Note"}:
+                if col in {
+                    "Symbol",
+                    "Day_Hits",
+                    "Total_Hits",
+                    "Watchlist",
+                    "Note",
+                }:
                     continue
                 elif any(
                     k in cl
-                    for k in ["ltp", "price", "close", "pivot", "breakout", "sl", "stop"]
+                    for k in [
+                        "ltp",
+                        "price",
+                        "close",
+                        "pivot",
+                        "breakout",
+                        "sl",
+                        "stop",
+                    ]
                 ):
                     if "pct" not in cl and "%" not in cl:
                         live_col_config[col] = st.column_config.NumberColumn(
@@ -2500,7 +2595,12 @@ with tab_live_stream:
                     live_col_config[col] = st.column_config.NumberColumn(
                         col, format="₹%,.0f Cr"
                     )
-                elif "pct" in cl or "%" in cl or "change" in cl or "dist" in cl:
+                elif (
+                    "pct" in cl
+                    or "%" in cl
+                    or "change" in cl
+                    or "dist" in cl
+                ):
                     live_col_config[col] = st.column_config.NumberColumn(
                         col, format="%.2f%%"
                     )
@@ -2567,9 +2667,7 @@ with tab_live_stream:
                 save_watchlist_synced(st.session_state.watchlist)
                 st.rerun()
 
-            live_view_syms = sorted(
-                {s for s in live_sym_names.tolist() if s}
-            )
+            live_view_syms = sorted({s for s in live_sym_names.tolist() if s})
             default_live_sym = (
                 st.session_state.editing_note_for
                 if st.session_state.editing_note_for in live_view_syms
@@ -2625,7 +2723,9 @@ with tab_live_stream:
                                 draft_live_note.strip()
                             )
                         else:
-                            st.session_state.notes.pop(chosen_live_note_sym, None)
+                            st.session_state.notes.pop(
+                                chosen_live_note_sym, None
+                            )
                         save_notes_synced(st.session_state.notes)
                         st.success(f"Saved note for {chosen_live_note_sym}.")
                         st.rerun()
@@ -2770,7 +2870,8 @@ with tab_watchlist:
                     elif not live_matches.empty:
                         lrow = live_matches.iloc[0]
                         tv_url = (
-                            str(lrow.get("Symbol", "")).strip() or _build_tv_link(sym)
+                            str(lrow.get("Symbol", "")).strip()
+                            or _build_tv_link(sym)
                         )
                         st.markdown(
                             f"**{sym}** — `{lrow.get('Category', '')}`"
@@ -2905,7 +3006,9 @@ with tab_notes:
                             f"Live: {r.get('Category', '')} [{r.get('Date', '')}]".strip()
                         )
                 if matched_tags:
-                    st.caption(" | ".join(dict.fromkeys(t for t in matched_tags if t)))
+                    st.caption(
+                        " | ".join(dict.fromkeys(t for t in matched_tags if t))
+                    )
 
                 kv_rows = _parse_note_kv_rows(noted_items[active_note_sym])
                 rows_html = []
@@ -2965,7 +3068,9 @@ with tab_analytics:
             key="analytics_show_all_scrutinized",
         )
     with top_c4:
-        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
+        st.markdown(
+            "<div style='height: 1.65rem;'></div>", unsafe_allow_html=True
+        )
         if st.button(
             "⚡ Re-Run & Save",
             use_container_width=True,
@@ -3026,7 +3131,9 @@ with tab_analytics:
             sk3.metric("AI Qualified", len(qual_snap))
             sk4.metric("Saved Snapshots", len(saved_snap_dates))
 
-            win_rows = snap_df[snap_df["Is_Winner"].astype(str).str.upper() == "YES"]
+            win_rows = snap_df[
+                snap_df["Is_Winner"].astype(str).str.upper() == "YES"
+            ]
             w_row = win_rows.iloc[0] if not win_rows.empty else snap_df.iloc[0]
             with st.container(border=True):
                 st.markdown(
@@ -3071,23 +3178,47 @@ with tab_analytics:
                 disp_snap[[c for c in snap_cols if c in disp_snap.columns]],
                 column_config={
                     "Verdict": st.column_config.TextColumn("Verdict"),
-                    "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
+                    "AI_Score": st.column_config.NumberColumn(
+                        "Score", format="%.1f"
+                    ),
                     "Symbol": st.column_config.TextColumn("Symbol"),
-                    "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                    "Chart": st.column_config.LinkColumn(
+                        "Chart", display_text="Open ↗"
+                    ),
                     "Source_Tag": st.column_config.TextColumn("Source Tag"),
                     "Trend": st.column_config.TextColumn("Trend"),
                     "Momentum": st.column_config.TextColumn("Momentum"),
                     "Risk_Check": st.column_config.TextColumn("Risk"),
-                    "Live_Price": st.column_config.NumberColumn("Live Px", format="₹%.2f"),
-                    "Signal_LTP": st.column_config.NumberColumn("Sig LTP", format="₹%.2f"),
-                    "Stop_Loss": st.column_config.NumberColumn("SL", format="₹%.2f"),
-                    "SL_Risk_Pct": st.column_config.NumberColumn("SL Risk%", format="%.2f%%"),
-                    "Target_1_25R": st.column_config.NumberColumn("1.25R Tgt", format="₹%.2f"),
-                    "Live_RSI_14": st.column_config.NumberColumn("RSI(14)", format="%.1f"),
-                    "Live_RVOL_20D": st.column_config.NumberColumn("RVOL", format="%.2fx"),
-                    "ATR_14_Pct": st.column_config.NumberColumn("ATR%", format="%.2f%%"),
-                    "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
-                    "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
+                    "Live_Price": st.column_config.NumberColumn(
+                        "Live Px", format="₹%.2f"
+                    ),
+                    "Signal_LTP": st.column_config.NumberColumn(
+                        "Sig LTP", format="₹%.2f"
+                    ),
+                    "Stop_Loss": st.column_config.NumberColumn(
+                        "SL", format="₹%.2f"
+                    ),
+                    "SL_Risk_Pct": st.column_config.NumberColumn(
+                        "SL Risk%", format="%.2f%%"
+                    ),
+                    "Target_1_25R": st.column_config.NumberColumn(
+                        "1.25R Tgt", format="₹%.2f"
+                    ),
+                    "Live_RSI_14": st.column_config.NumberColumn(
+                        "RSI(14)", format="%.1f"
+                    ),
+                    "Live_RVOL_20D": st.column_config.NumberColumn(
+                        "RVOL", format="%.2fx"
+                    ),
+                    "ATR_14_Pct": st.column_config.NumberColumn(
+                        "ATR%", format="%.2f%%"
+                    ),
+                    "Best_R2": st.column_config.NumberColumn(
+                        "Best R²", format="%.2f"
+                    ),
+                    "Turnover_Cr": st.column_config.NumberColumn(
+                        "Turnover", format="₹%.1f Cr"
+                    ),
                     "Categories": st.column_config.TextColumn("Categories"),
                     "Rationale": st.column_config.TextColumn("AI Rationale"),
                 },
@@ -3107,9 +3238,13 @@ with tab_analytics:
             winner = analytics_res["winning_pick"]
             scr_df = analytics_res["scrutinized_df"].copy()
 
-            force_save = bool(st.session_state.pop("force_save_ai_snapshot", False))
+            force_save = bool(
+                st.session_state.pop("force_save_ai_snapshot", False)
+            )
             already_saved_today = today_str in saved_snap_dates
-            if analytics_res["ai_verified"] and (force_save or not already_saved_today):
+            if analytics_res["ai_verified"] and (
+                force_save or not already_saved_today
+            ):
                 ok_snap, snap_msg = save_ai_snapshot_synced(
                     snapshot_date=today_str,
                     window_range=f"{analytics_res['window_start']} to {analytics_res['window_end']}",
@@ -3131,7 +3266,10 @@ with tab_analytics:
 
             ak1, ak2, ak3, ak4 = st.columns(4)
             ak1.metric("4W Total Signals", analytics_res["total_signals_4w"])
-            ak2.metric("'Signals' Tab Scrutinized", analytics_res["live_scrutinized_count"])
+            ak2.metric(
+                "'Signals' Tab Scrutinized",
+                analytics_res["live_scrutinized_count"],
+            )
             ak3.metric("AI Qualified Stocks", analytics_res["qualified_count"])
             ak4.metric("Saved Snapshots", len(saved_snap_dates))
 
@@ -3159,17 +3297,27 @@ with tab_analytics:
                         f"**Checks:** Trend `{winner['Trend']}` • Momentum `{winner['Momentum']}` • Risk `{winner['Risk_Check']}` | "
                         f"**Categories:** {winner['Categories']}"
                     )
-                    st.caption(f"**AI Scrutiny Rationale:** {winner['Rationale']}")
+                    st.caption(
+                        f"**AI Scrutiny Rationale:** {winner['Rationale']}"
+                    )
                 with w_right:
-                    is_win_watched = winner["Symbol"] in st.session_state.watchlist
+                    is_win_watched = (
+                        winner["Symbol"] in st.session_state.watchlist
+                    )
                     if st.button(
-                        "★ In Watchlist" if is_win_watched else "☆ Add Pick to Watchlist",
+                        (
+                            "★ In Watchlist"
+                            if is_win_watched
+                            else "☆ Add Pick to Watchlist"
+                        ),
                         key="analytics_winner_wl_btn",
                         type="primary" if not is_win_watched else "secondary",
                         use_container_width=True,
                     ):
                         if is_win_watched:
-                            st.session_state.watchlist.remove(winner["Symbol"])
+                            st.session_state.watchlist.remove(
+                                winner["Symbol"]
+                            )
                         else:
                             st.session_state.watchlist.append(winner["Symbol"])
                         save_watchlist_synced(st.session_state.watchlist)
@@ -3177,7 +3325,9 @@ with tab_analytics:
 
             st.markdown("#### 🔍 Scrutinized Candidates (4-Week Pool)")
             if not show_all_scrutinized:
-                qualified_only = scr_df[scr_df["Verdict"].str.upper() == "QUALIFIED"]
+                qualified_only = scr_df[
+                    scr_df["Verdict"].str.upper() == "QUALIFIED"
+                ]
                 if not qualified_only.empty:
                     scr_df = qualified_only
 
@@ -3212,27 +3362,55 @@ with tab_analytics:
                 column_config={
                     "AI_Source": st.column_config.TextColumn("Engine"),
                     "Verdict": st.column_config.TextColumn("Verdict"),
-                    "AI_Score": st.column_config.NumberColumn("Score", format="%.1f"),
+                    "AI_Score": st.column_config.NumberColumn(
+                        "Score", format="%.1f"
+                    ),
                     "Symbol": st.column_config.TextColumn("Symbol"),
-                    "Chart": st.column_config.LinkColumn("Chart", display_text="Open ↗"),
+                    "Chart": st.column_config.LinkColumn(
+                        "Chart", display_text="Open ↗"
+                    ),
                     "Source_Tag": st.column_config.TextColumn("Source Tag"),
                     "Trend": st.column_config.TextColumn("Trend"),
                     "Momentum": st.column_config.TextColumn("Momentum"),
                     "Risk_Check": st.column_config.TextColumn("Risk"),
-                    "Live_Price": st.column_config.NumberColumn("Live Px", format="₹%.2f"),
-                    "LTP": st.column_config.NumberColumn("Sig LTP", format="₹%.2f"),
+                    "Live_Price": st.column_config.NumberColumn(
+                        "Live Px", format="₹%.2f"
+                    ),
+                    "LTP": st.column_config.NumberColumn(
+                        "Sig LTP", format="₹%.2f"
+                    ),
                     "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
-                    "SL_Risk_Pct": st.column_config.NumberColumn("SL Risk%", format="%.2f%%"),
-                    "Target_1_25R": st.column_config.NumberColumn("1.25R Tgt", format="₹%.2f"),
-                    "Latest_RSI": st.column_config.NumberColumn("RSI(14)", format="%.1f"),
-                    "Best_RVOL": st.column_config.NumberColumn("RVOL", format="%.2fx"),
-                    "ATR_14_Pct": st.column_config.NumberColumn("ATR%", format="%.2f%%"),
-                    "Best_R2": st.column_config.NumberColumn("Best R²", format="%.2f"),
-                    "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
+                    "SL_Risk_Pct": st.column_config.NumberColumn(
+                        "SL Risk%", format="%.2f%%"
+                    ),
+                    "Target_1_25R": st.column_config.NumberColumn(
+                        "1.25R Tgt", format="₹%.2f"
+                    ),
+                    "Latest_RSI": st.column_config.NumberColumn(
+                        "RSI(14)", format="%.1f"
+                    ),
+                    "Best_RVOL": st.column_config.NumberColumn(
+                        "RVOL", format="%.2fx"
+                    ),
+                    "ATR_14_Pct": st.column_config.NumberColumn(
+                        "ATR%", format="%.2f%%"
+                    ),
+                    "Best_R2": st.column_config.NumberColumn(
+                        "Best R²", format="%.2f"
+                    ),
+                    "Categories_Count": st.column_config.NumberColumn(
+                        "Cats", format="%d"
+                    ),
                     "Categories": st.column_config.TextColumn("Categories"),
-                    "Events_4W": st.column_config.NumberColumn("4W Alerts", format="%d"),
-                    "Actionable_4W": st.column_config.NumberColumn("Actionable", format="%d"),
-                    "Turnover_Cr": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
+                    "Events_4W": st.column_config.NumberColumn(
+                        "4W Alerts", format="%d"
+                    ),
+                    "Actionable_4W": st.column_config.NumberColumn(
+                        "Actionable", format="%d"
+                    ),
+                    "Turnover_Cr": st.column_config.NumberColumn(
+                        "Turnover", format="₹%.1f Cr"
+                    ),
                     "Rationale": st.column_config.TextColumn("AI Rationale"),
                 },
                 hide_index=True,
@@ -3246,12 +3424,24 @@ with tab_analytics:
                     analytics_res["cat_summary_df"],
                     column_config={
                         "Category": st.column_config.TextColumn("Category"),
-                        "Signals_4W": st.column_config.NumberColumn("4W Signals", format="%d"),
-                        "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
-                        "Actionable_Setups": st.column_config.NumberColumn("Actionable", format="%d"),
-                        "Avg_R2": st.column_config.NumberColumn("Avg R²", format="%.2f"),
-                        "Avg_RSI": st.column_config.NumberColumn("Avg RSI", format="%.1f"),
-                        "Avg_RVOL": st.column_config.NumberColumn("Avg RVOL", format="%.2fx"),
+                        "Signals_4W": st.column_config.NumberColumn(
+                            "4W Signals", format="%d"
+                        ),
+                        "Unique_Stocks": st.column_config.NumberColumn(
+                            "Stocks", format="%d"
+                        ),
+                        "Actionable_Setups": st.column_config.NumberColumn(
+                            "Actionable", format="%d"
+                        ),
+                        "Avg_R2": st.column_config.NumberColumn(
+                            "Avg R²", format="%.2f"
+                        ),
+                        "Avg_RSI": st.column_config.NumberColumn(
+                            "Avg RSI", format="%.1f"
+                        ),
+                        "Avg_RVOL": st.column_config.NumberColumn(
+                            "Avg RVOL", format="%.2fx"
+                        ),
                     },
                     hide_index=True,
                     use_container_width=True,
@@ -3264,9 +3454,15 @@ with tab_analytics:
                         week_df,
                         column_config={
                             "Week": st.column_config.TextColumn("Week"),
-                            "Signals": st.column_config.NumberColumn("Signals", format="%d"),
-                            "Unique_Stocks": st.column_config.NumberColumn("Stocks", format="%d"),
-                            "Categories": st.column_config.NumberColumn("Categories", format="%d"),
+                            "Signals": st.column_config.NumberColumn(
+                                "Signals", format="%d"
+                            ),
+                            "Unique_Stocks": st.column_config.NumberColumn(
+                                "Stocks", format="%d"
+                            ),
+                            "Categories": st.column_config.NumberColumn(
+                                "Categories", format="%d"
+                            ),
                         },
                         hide_index=True,
                         use_container_width=True,
