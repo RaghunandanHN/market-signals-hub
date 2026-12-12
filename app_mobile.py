@@ -54,23 +54,91 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-# Mobile-first CSS for iPhone 17 Safari (light theme, 44px tap targets, no auto-zoom)
+# Forced Light Mode + Mobile-First CSS (overrides OS/browser Dark Mode)
 st.markdown(
     """
     <style>
+      :root, html, body {
+        color-scheme: light !important;
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+      }
+      .stApp,
+      [data-testid="stAppViewContainer"],
+      [data-testid="stHeader"],
+      [data-testid="stToolbar"],
+      [data-testid="stMain"],
+      [data-testid="stSidebar"] {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+      }
       .block-container {
         padding-top: 1.25rem !important;
         padding-bottom: 2.0rem !important;
         padding-left: 0.75rem !important;
         padding-right: 0.75rem !important;
         max-width: 100% !important;
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+      }
+      /* Force readable dark text across markdown, headings, labels, captions */
+      .stApp p,
+      .stApp span,
+      .stApp label,
+      .stApp h1,
+      .stApp h2,
+      .stApp h3,
+      .stApp h4,
+      .stApp li,
+      [data-testid="stMarkdownContainer"] * {
+        color: #0f172a !important;
+      }
+      [data-testid="stCaptionContainer"],
+      [data-testid="stCaptionContainer"] * {
+        color: #475569 !important;
+      }
+      /* Inline code badges */
+      .stApp code {
+        background-color: #f1f5f9 !important;
+        color: #0369a1 !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 5px !important;
+        padding: 0.08rem 0.3rem !important;
       }
       div[data-testid="stVerticalBlock"] > div {
         gap: 0.45rem !important;
       }
-      /* Prevent iOS Safari zoom on input focus */
-      input, textarea, select, div[data-baseweb="select"] * {
+      /* Bordered containers / cards */
+      [data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 12px !important;
+      }
+      /* Prevent iOS Safari zoom on input focus + force light inputs */
+      input, textarea, select,
+      div[data-baseweb="select"] > div,
+      div[data-baseweb="input"] > div,
+      div[data-baseweb="base-input"] {
         font-size: 16px !important;
+        background-color: #f8fafc !important;
+        color: #0f172a !important;
+        border-color: #cbd5e1 !important;
+      }
+      div[data-baseweb="select"] *,
+      ul[role="listbox"],
+      ul[role="listbox"] li {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+      }
+      /* Expanders */
+      [data-testid="stExpander"] {
+        background-color: #f8fafc !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 10px !important;
+      }
+      [data-testid="stExpander"] summary,
+      [data-testid="stExpander"] summary * {
+        color: #0f172a !important;
       }
       /* Comfortable 44px touch targets */
       button[data-testid="stBaseButton-primary"],
@@ -82,38 +150,50 @@ st.markdown(
         font-size: 0.92rem !important;
       }
       button[data-testid="stBaseButton-primary"],
-      .stButton > button[kind="primary"] {
+      button[data-testid="stBaseButton-primary"] *,
+      .stButton > button[kind="primary"],
+      .stButton > button[kind="primary"] * {
         background-color: #0284c7 !important;
         border-color: #0369a1 !important;
         color: #ffffff !important;
       }
       button[data-testid="stBaseButton-secondary"],
-      .stButton > button[kind="secondary"] {
+      button[data-testid="stBaseButton-secondary"] *,
+      .stButton > button[kind="secondary"],
+      .stButton > button[kind="secondary"] * {
         background-color: #f8fafc !important;
         color: #0f172a !important;
-        border: 1px solid #cbd5e1 !important;
+        border-color: #cbd5e1 !important;
       }
+      /* KPI Metric Cards */
       div[data-testid="stMetric"] {
-        background-color: #f8fafc;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
+        background-color: #f8fafc !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 10px !important;
         padding: 0.55rem 0.7rem !important;
       }
-      div[data-testid="stMetricValue"] {
-        font-size: 1.35rem !important;
+      div[data-testid="stMetricValue"],
+      div[data-testid="stMetricValue"] * {
+        font-size: 1.4rem !important;
         line-height: 1.15 !important;
+        color: #0f172a !important;
+        font-weight: 700 !important;
       }
-      div[data-testid="stMetricLabel"] {
-        font-size: 0.78rem !important;
+      div[data-testid="stMetricLabel"],
+      div[data-testid="stMetricLabel"] * {
+        font-size: 0.8rem !important;
+        color: #475569 !important;
+        font-weight: 600 !important;
       }
+      /* Symbol links & pills */
       .sym-link {
         color: #0369a1 !important;
-        text-decoration: none;
-        font-weight: 700;
-        font-size: 1.08rem;
+        text-decoration: none !important;
+        font-weight: 700 !important;
+        font-size: 1.08rem !important;
       }
       .sym-link:hover {
-        text-decoration: underline;
+        text-decoration: underline !important;
       }
       .pill-badge {
         display: inline-block;
@@ -121,21 +201,21 @@ st.markdown(
         border-radius: 999px;
         font-size: 0.74rem;
         font-weight: 600;
-        background-color: #e0f2fe;
-        color: #0369a1;
+        background-color: #e0f2fe !important;
+        color: #0369a1 !important;
         margin-right: 0.25rem;
       }
       .pill-green {
-        background-color: #dcfce7;
-        color: #15803d;
+        background-color: #dcfce7 !important;
+        color: #15803d !important;
       }
       .pill-amber {
-        background-color: #fef3c7;
-        color: #b45309;
+        background-color: #fef3c7 !important;
+        color: #b45309 !important;
       }
       .pill-red {
-        background-color: #fee2e2;
-        color: #b91c1c;
+        background-color: #fee2e2 !important;
+        color: #b91c1c !important;
       }
       .kv-align-table {
         width: 100%;
@@ -1172,7 +1252,7 @@ with h_right:
         st.session_state.notes = load_notes_synced()
         st.rerun()
 
-# Thumb-Friendly View Selector (replaces 7 clipped horizontal tabs)
+# Thumb-Friendly View Selector
 VIEW_OPTIONS = [
     "🚀 Velocity Model",
     "✅ Chart Checklist",
@@ -1545,7 +1625,7 @@ elif active_view == "📝 Notes":
             kv_rows = _parse_note_kv_rows(existing_txt)
             rows_html = "".join(f"<tr><td class='kv-key-col'>{k}</td><td class='kv-val-col'>{v}</td></tr>" for k, v in kv_rows)
             st.markdown(
-                "<div style='background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:0.5rem 0.7rem;'>"
+                "<div style='background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:0.5rem 0.7rem;'>"
                 f"<table class='kv-align-table'><tbody>{rows_html}</tbody></table></div>",
                 unsafe_allow_html=True,
             )
