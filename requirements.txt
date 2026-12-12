@@ -1,3 +1,7 @@
 streamlit
 gspread
 pandas
+numpy
+yfinance
+scipy
+scikit-learn
