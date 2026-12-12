@@ -34,13 +34,16 @@ except ImportError:
 try:
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import brier_score_loss, roc_auc_score
-    from sklearn.preprocessing import StandardScaler
 except ImportError:
     LogisticRegression = None
     brier_score_loss = None
     roc_auc_score = None
-    StandardScaler = None
     _VELOCITY_MISSING_DEPS.append("scikit-learn")
+try:
+    import lightgbm as lgb
+except ImportError:
+    lgb = None
+    _VELOCITY_MISSING_DEPS.append("lightgbm")
 
 VELOCITY_DEPS_OK = len(_VELOCITY_MISSING_DEPS) == 0
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -278,8 +281,8 @@ VELOCITY_MAX_RISK_INR = 500.0
 VELOCITY_DEFAULT_RR = 1.5
 VELOCITY_YF_BATCH_SIZE = 50
 VELOCITY_REQUIRED_OHLCV = ["Open", "High", "Low", "Close", "Volume"]
-VELOCITY_TB_HORIZON_DAYS = 6
-VELOCITY_TB_TARGET_ATR = 2.0
+VELOCITY_TB_HORIZON_DAYS = 8
+VELOCITY_TB_TARGET_ATR = 1.25
 VELOCITY_TB_STOP_ATR = 1.0
 VELOCITY_MODEL_FEATURES = [
     "RS_20D",
@@ -2287,7 +2290,7 @@ def _build_four_week_ai_analytics(
 
 
 # -----------------------------------------------------------------------------
-# 2D. VELOCITY MODEL ENGINE (MIGRATED FROM HNR_Velocity_Model.py)
+# 2D. VELOCITY MODEL ENGINE (LIGHTGBM + 1.25 ATR / 8D TRIPLE-BARRIER)
 # -----------------------------------------------------------------------------
 def _vel_parse_flexible_date(date_str: str) -> pd.Timestamp | None:
     s = str(date_str or "").strip()
@@ -2622,6 +2625,11 @@ def _vel_label_triple_barrier(
 
 
 def _vel_train_calibrated_model(feat_map: dict[str, pd.DataFrame]):
+    """
+    Trains a shallow, regularized LightGBM classifier on the oldest 75% of
+    Stage-2 bars (+1.25 ATR vs -1.0 ATR over 8 trading days), then applies
+    out-of-sample Platt scaling on the newest 25% to calibrate probabilities.
+    """
     frames = []
     for _, df_f in feat_map.items():
         sub = df_f.copy()
@@ -2632,7 +2640,7 @@ def _vel_train_calibrated_model(feat_map: dict[str, pd.DataFrame]):
             frames.append(sub[VELOCITY_MODEL_FEATURES + ["TB_Label"]])
 
     if not frames:
-        raise RuntimeError("Insufficient historical bars to train the Triple-Barrier model.")
+        raise RuntimeError("Insufficient historical bars to train the LightGBM Triple-Barrier model.")
 
     dataset = pd.concat(frames).sort_index()
     split_idx = int(len(dataset) * 0.75)
@@ -2644,14 +2652,27 @@ def _vel_train_calibrated_model(feat_map: dict[str, pd.DataFrame]):
     X_cal = cal_df[VELOCITY_MODEL_FEATURES].values
     y_cal = cal_df["TB_Label"].values.astype(int)
 
-    scaler = StandardScaler()
-    X_train_s = scaler.fit_transform(X_train)
-    X_cal_s = scaler.transform(X_cal)
+    base_clf = lgb.LGBMClassifier(
+        n_estimators=150,
+        learning_rate=0.04,
+        max_depth=3,
+        num_leaves=7,
+        min_child_samples=50,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.8,
+        reg_alpha=1.0,
+        reg_lambda=2.0,
+        random_state=42,
+        n_jobs=-1,
+        verbosity=-1,
+    )
+    base_clf.fit(X_train, y_train)
 
-    base_clf = LogisticRegression(C=0.3, max_iter=500, random_state=42)
-    base_clf.fit(X_train_s, y_train)
+    # Convert out-of-sample LightGBM probabilities to log-odds for Platt calibration
+    cal_raw = np.clip(base_clf.predict_proba(X_cal)[:, 1], 1e-6, 1.0 - 1e-6)
+    cal_logits = np.log(cal_raw / (1.0 - cal_raw)).reshape(-1, 1)
 
-    cal_logits = base_clf.decision_function(X_cal_s).reshape(-1, 1)
     platt_clf = LogisticRegression(C=1e5, max_iter=500)
     platt_clf.fit(cal_logits, y_cal)
 
@@ -2667,7 +2688,7 @@ def _vel_train_calibrated_model(feat_map: dict[str, pd.DataFrame]):
         "val_brier": round(brier, 4),
         "base_rate_pct": round(base_rate * 100.0, 2),
     }
-    return scaler, base_clf, platt_clf, metrics
+    return base_clf, platt_clf, metrics
 
 
 def _vel_winsorized_zscore(series: pd.Series) -> pd.Series:
@@ -2721,7 +2742,7 @@ def run_velocity_model_pipeline(
     if not feat_map:
         return {"error": "Unable to download 2Y daily OHLCV via yfinance for any active symbols."}
 
-    scaler, base_clf, platt_clf, model_metrics = _vel_train_calibrated_model(feat_map)
+    base_clf, platt_clf, model_metrics = _vel_train_calibrated_model(feat_map)
 
     candidates: list[dict] = []
     for _, meta_row in df_meta.iterrows():
@@ -2746,8 +2767,9 @@ def run_velocity_model_pipeline(
         if not hhhl["Is_HH_HL"]:
             continue
 
-        X_now = scaler.transform(latest[VELOCITY_MODEL_FEATURES].values.reshape(1, -1))
-        logit_now = base_clf.decision_function(X_now).reshape(-1, 1)
+        X_now = latest[VELOCITY_MODEL_FEATURES].values.reshape(1, -1)
+        raw_p = float(np.clip(base_clf.predict_proba(X_now)[0, 1], 1e-6, 1.0 - 1e-6))
+        logit_now = np.array([[math.log(raw_p / (1.0 - raw_p))]])
         prob_fast = float(platt_clf.predict_proba(logit_now)[0, 1])
 
         hurst = _vel_compute_hurst(df_f["Close"].iloc[-80:].values)
@@ -4247,7 +4269,7 @@ with tab_analytics:
                     st.info("No dated entries available for weekly breakdown.")
 
 with tab_velocity:
-    st.markdown("### 🚀 Velocity Model — Statistical Breakout Ranker & Chart Checklist")
+    st.markdown("### 🚀 Velocity Model — LightGBM Breakout Ranker & Chart Checklist")
 
     if not VELOCITY_DEPS_OK:
         st.error(
@@ -4339,7 +4361,7 @@ with tab_velocity:
 
         if run_vel_clicked:
             with st.spinner(
-                "Downloading 2Y daily OHLCV via yfinance, training Triple-Barrier model, and saving to 'Velocity_Snapshots'..."
+                "Downloading 2Y daily OHLCV via yfinance, training LightGBM Triple-Barrier model (+1.25 ATR in 8D), and saving to 'Velocity_Snapshots'..."
             ):
                 vel_out = run_velocity_model_pipeline(
                     sig_df=df_all,
@@ -4369,7 +4391,7 @@ with tab_velocity:
         # Display Selected Snapshot
         if not vel_saved_dates or selected_vel_date == "No Saved Snapshots Yet":
             st.info(
-                "No daily Velocity Model snapshots saved yet. Click **⚡ Compute & Save** above to run the model on your active Google Sheet signals and store today's results in the `Velocity_Snapshots` tab."
+                "No daily Velocity Model snapshots saved yet. Click **⚡ Compute & Save** above to run the LightGBM model on your active Google Sheet signals and store today's results in the `Velocity_Snapshots` tab."
             )
         else:
             day_rows = [
@@ -4424,8 +4446,8 @@ with tab_velocity:
 
                 st.caption(
                     f"📁 **Snapshot Date:** `{selected_vel_date}` | **Saved At:** `{saved_at_txt}` | "
-                    f"**Nifty Regime:** `{regime_txt}` | **OOS ROC-AUC:** `{auc_val:.4f}` | "
-                    f"**Brier:** `{brier_val:.4f}` | **Base Fast-Move Rate (+2 ATR in 6D):** `{base_rt:.2f}%`"
+                    f"**Nifty Regime:** `{regime_txt}` | **LightGBM OOS ROC-AUC:** `{auc_val:.4f}` | "
+                    f"**Brier:** `{brier_val:.4f}` | **Base Fast-Move Rate (+{VELOCITY_TB_TARGET_ATR} ATR in {VELOCITY_TB_HORIZON_DAYS}D):** `{base_rt:.2f}%`"
                 )
 
                 vk1, vk2, vk3, vk4 = st.columns(4)
@@ -4518,6 +4540,7 @@ with tab_velocity:
                     with st.container(border=True):
                         st.caption(
                             f"**Model Snapshot ({selected_vel_date}):** Vel Z `{sel_row['Vel_ZScore']:.2f}` | "
+                            f"P(Fast) `{sel_row['P_Fast_Move_Pct']:.1f}%` (EV `{sel_row['EV_R']:+.2f}R`) | "
                             f"Hurst `{sel_row['Hurst_60']:.2f}` | RS 20D `{sel_row['RS_20D_Pct']:+.2f}%` (Accel `{sel_row['RS_Accel']:+.2f}`) | "
                             f"Vol Z `{sel_row['Vol_Z']:+.2f}` | BB Squeeze `{sel_row['BB_Squeeze_Pct']:.1f}%` | "
                             f"Ext 20E `{sel_row['Ext_EMA20_ATR']:.2f} ATR` | Corr N50 `{sel_row['Corr_Nifty']:.2f}` | Beta `{sel_row['Beta_60D']:.2f}`"
@@ -4573,7 +4596,7 @@ with tab_velocity:
                             ):
                                 note_payload = "\n".join([
                                     f"DATE: {selected_vel_date}",
-                                    f"SOURCE: Velocity Model (Vel Z {sel_row['Vel_ZScore']:.2f} | Hurst {sel_row['Hurst_60']:.2f})",
+                                    f"SOURCE: Velocity Model LightGBM (Vel Z {sel_row['Vel_ZScore']:.2f} | P_Fast {sel_row['P_Fast_Move_Pct']:.1f}% | Hurst {sel_row['Hurst_60']:.2f})",
                                     f"CHECKLIST: {gates_passed}/6 — {verdict_txt}",
                                     f"NIFTY_REGIME: {regime_txt}",
                                     f"ENTRY_LTP: ₹{sel_row['LTP']:.2f}",
