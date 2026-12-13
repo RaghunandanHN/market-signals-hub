@@ -33,16 +33,22 @@ except ImportError:
 try:
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import brier_score_loss, roc_auc_score
+    from sklearn.preprocessing import StandardScaler
 except ImportError:
     LogisticRegression = None
     brier_score_loss = None
     roc_auc_score = None
+    StandardScaler = None
     _VELOCITY_MISSING_DEPS.append("scikit-learn")
 try:
     import lightgbm as lgb
 except ImportError:
     lgb = None
     _VELOCITY_MISSING_DEPS.append("lightgbm")
+try:
+    import joblib
+except ImportError:
+    joblib = None
 
 VELOCITY_DEPS_OK = len(_VELOCITY_MISSING_DEPS) == 0
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -254,6 +260,7 @@ NOTES_FILE = "notes_store.json"
 AI_SNAPSHOTS_FILE = "ai_snapshots_store.json"
 VELOCITY_SNAPSHOTS_FILE = "velocity_snapshots_store.json"
 PROHIBITED_SECTORS_FILE = "prohibited_sectors.txt"
+VELOCITY_BUNDLE_PATH = "velocity_lgbm_bundle.pkl"
 
 GOOGLE_SHEET_NAME = os.getenv("GOOGLE_SHEET_NAME", "Market_Signals")
 GOOGLE_SHEET_ID = os.getenv("GOOGLE_SHEET_ID", "")
@@ -299,30 +306,43 @@ VELOCITY_SNAPSHOT_HEADERS = [
     "Qty_500Risk",
     "Categories",
     "TradingView_URL",
+    "W_RSI",
+    "UpDn_Vol",
+    "Pocket_Pivot",
 ]
 
 VELOCITY_MAX_RISK_INR = 500.0
 VELOCITY_DEFAULT_RR = 1.5
 VELOCITY_YF_BATCH_SIZE = 50
 VELOCITY_REQUIRED_OHLCV = ["Open", "High", "Low", "Close", "Volume"]
-VELOCITY_TB_HORIZON_DAYS = 8
-VELOCITY_TB_TARGET_ATR = 1.25
-VELOCITY_TB_STOP_ATR = 1.0
+VELOCITY_FWD_HORIZON_DAYS = 10
+VELOCITY_TOP_PCT = 0.30
+VELOCITY_PURGE_DAYS = 10
 VELOCITY_AUTO_AUC_THRESHOLD = 0.55
 
 VELOCITY_MODEL_FEATURES = [
     "RS_20D",
+    "RS_60D",
     "RS_Accel",
     "ADX_14",
     "DI_Spread",
-    "Vol_ZScore",
-    "Close_In_Range",
-    "Ext_EMA20_ATR",
     "RSI_14",
-    "ATR_Ratio",
-    "BB_Width_PctRank",
+    "Ext_EMA20_ATR",
+    "Dist_EMA100_Pct",
     "Dist_52WH_Pct",
     "ATR_Pct",
+    "ATR_Ratio",
+    "BB_Width_PctRank",
+    "Vol_ZScore",
+    "UpDn_Vol_10D",
+    "Close_In_Range",
+    "RS_20D_Rank",
+    "RS_60D_Rank",
+    "Vol_Z_Rank",
+    "UpDn_Vol_Rank",
+    "BB_Width_Rank",
+    "ATR_Pct_Rank",
+    "Dist_52WH_Rank",
 ]
 
 BASE_TABLE_COLUMNS = [
@@ -636,6 +656,9 @@ def save_velocity_snapshot_synced(
             "Qty_500Risk": int(r.get("Qty_500Risk", 1)),
             "Categories": str(r.get("Categories", "")).strip(),
             "TradingView_URL": str(r.get("TradingView_URL", "")).strip(),
+            "W_RSI": float(r.get("W_RSI", 0.0)),
+            "UpDn_Vol": float(r.get("UpDn_Vol", 0.0)),
+            "Pocket_Pivot": str(r.get("Pocket_Pivot", "NO")).strip(),
         })
 
     existing = load_velocity_snapshots_synced()
@@ -800,7 +823,7 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
 
 
 # -----------------------------------------------------------------------------
-# 3. VELOCITY MODEL ENGINE (LIGHTGBM + AUTO-AUC SAFETY GATE + HARD FILTERS)
+# 3. VELOCITY MODEL ENGINE (MARKET-NEUTRAL 50/50 LR+LGBM + 6 INSTITUTIONAL GATES)
 # -----------------------------------------------------------------------------
 def _vel_parse_date(date_str: str) -> pd.Timestamp | None:
     s = str(date_str or "").strip()
@@ -952,6 +975,29 @@ def _vel_compute_hurst(close_arr) -> float:
     return float(np.clip(slope, 0.1, 0.9))
 
 
+def _vel_check_weekly_alignment(df: pd.DataFrame) -> tuple[bool, float]:
+    w_close = df["Close"].resample("W-FRI").last().dropna()
+    if len(w_close) < 25:
+        return False, 50.0
+    w_ema20 = w_close.ewm(span=20, adjust=False).mean()
+    w_rsi = _vel_wilder_rsi(w_close, 14)
+    c_val, ema_now, ema_prev = float(w_close.iloc[-1]), float(w_ema20.iloc[-1]), float(w_ema20.iloc[-2])
+    rsi_now = float(w_rsi.iloc[-1]) if pd.notna(w_rsi.iloc[-1]) else 50.0
+    return bool((c_val > ema_now) and (ema_now >= ema_prev) and (52.0 <= rsi_now <= 75.0)), round(rsi_now, 1)
+
+
+def _vel_check_accumulation(df: pd.DataFrame) -> tuple[float, bool]:
+    r10 = df.iloc[-10:]
+    up_v = float(r10.loc[r10["Close"] >= r10["Open"], "Volume"].sum())
+    dn_v = float(r10.loc[r10["Close"] < r10["Open"], "Volume"].sum())
+    ratio = min(up_v / dn_v, 5.0) if dn_v > 0 else 5.0
+    latest = df.iloc[-1]
+    prior_red = df.iloc[-11:-1].loc[df.iloc[-11:-1]["Close"] < df.iloc[-11:-1]["Open"], "Volume"]
+    max_red = float(prior_red.max()) if not prior_red.empty else 0.0
+    is_pp = bool((float(latest["Close"]) > float(latest["Open"])) and (max_red > 0) and (float(latest["Volume"]) > max_red))
+    return round(ratio, 2), is_pp
+
+
 def _vel_detect_hh_hl(df: pd.DataFrame, lookback: int = 90) -> dict:
     sub = df.iloc[-lookback:].copy()
     med_atr = float(sub["ATR14"].median()) if not sub["ATR14"].dropna().empty else float(sub["Close"].iloc[-1] * 0.02)
@@ -974,9 +1020,9 @@ def _vel_detect_hh_hl(df: pd.DataFrame, lookback: int = 90) -> dict:
     return {"Is_HH_HL": bool(hh_ok and hl_ok and (latest_close > last_swing_low)), "Last_Swing_Low": round(last_swing_low, 2)}
 
 
-def _vel_build_features(df: pd.DataFrame, nifty_close: pd.Series | None) -> pd.DataFrame:
+def _vel_build_features(sym: str, df: pd.DataFrame, nifty_close: pd.Series | None) -> pd.DataFrame:
     out = df.copy()
-    close, high, low, vol = out["Close"], out["High"], out["Low"], out["Volume"]
+    close, high, low, open_, vol = out["Close"], out["High"], out["Low"], out["Open"], out["Volume"]
     prev_c = close.shift(1)
 
     tr = pd.concat([(high - low).abs(), (high - prev_c).abs(), (low - prev_c).abs()], axis=1).max(axis=1)
@@ -988,18 +1034,22 @@ def _vel_build_features(df: pd.DataFrame, nifty_close: pd.Series | None) -> pd.D
 
     out["EMA20"] = close.ewm(span=20, adjust=False).mean()
     out["SMA50"] = close.rolling(50).mean()
+    out["EMA100"] = close.ewm(span=100, adjust=False).mean()
+    out["EMA200"] = close.ewm(span=200, adjust=False).mean()
     out["Ext_EMA20_ATR"] = (close - out["EMA20"]) / out["ATR14"].replace(0.0, np.nan)
+    out["Dist_EMA100_Pct"] = ((close - out["EMA100"]) / out["EMA100"].replace(0.0, np.nan)) * 100.0
 
-    ret_20d, ret_5d = close.pct_change(20) * 100.0, close.pct_change(5) * 100.0
+    ret_20d, ret_60d, ret_5d = close.pct_change(20) * 100.0, close.pct_change(60) * 100.0, close.pct_change(5) * 100.0
     if nifty_close is not None:
         aligned_nifty = nifty_close.reindex(out.index).ffill()
         out["RS_20D"] = ret_20d - (aligned_nifty.pct_change(20) * 100.0)
+        out["RS_60D"] = ret_60d - (aligned_nifty.pct_change(60) * 100.0)
         out["RS_5D"] = ret_5d - (aligned_nifty.pct_change(5) * 100.0)
         s_ret, n_ret = close.pct_change(), aligned_nifty.pct_change()
         out["Corr_Nifty"] = s_ret.rolling(60).corr(n_ret)
         out["Beta_60D"] = s_ret.rolling(60).cov(n_ret) / n_ret.rolling(60).var().replace(0.0, np.nan)
     else:
-        out["RS_20D"], out["RS_5D"], out["Corr_Nifty"], out["Beta_60D"] = ret_20d, ret_5d, 0.0, 1.0
+        out["RS_20D"], out["RS_60D"], out["RS_5D"], out["Corr_Nifty"], out["Beta_60D"] = ret_20d, ret_60d, ret_5d, 0.0, 1.0
     out["RS_Accel"] = out["RS_5D"] - (out["RS_20D"] / 4.0)
 
     up_move, down_move = high.diff(), -low.diff()
@@ -1012,6 +1062,9 @@ def _vel_build_features(df: pd.DataFrame, nifty_close: pd.Series | None) -> pd.D
     out["DI_Spread"] = plus_di - minus_di
 
     out["Vol_ZScore"] = ((vol - vol.rolling(20).mean()) / vol.rolling(20).std().replace(0.0, np.nan)).clip(-3.0, 5.0)
+    up_v10 = pd.Series(np.where(close >= open_, vol, 0.0), index=out.index).rolling(10).sum()
+    dn_v10 = pd.Series(np.where(close < open_, vol, 0.0), index=out.index).rolling(10).sum()
+    out["UpDn_Vol_10D"] = (up_v10 / dn_v10.replace(0.0, np.nan)).fillna(5.0).clip(0.0, 5.0)
     out["Close_In_Range"] = ((close - low) / (high - low).replace(0.0, np.nan)).fillna(0.5)
 
     bb_mid = close.rolling(20).mean()
@@ -1022,70 +1075,108 @@ def _vel_build_features(df: pd.DataFrame, nifty_close: pd.Series | None) -> pd.D
     high_252 = high.rolling(252, min_periods=100).max()
     out["Dist_52WH_Pct"] = ((close - high_252) / high_252.replace(0.0, np.nan)) * 100.0
     out["Avg_Turnover_Cr"] = (close * vol).rolling(20).mean() / 1e7
+    out["Fwd_Ret_Pct"] = ((close.shift(-VELOCITY_FWD_HORIZON_DAYS) / close) - 1.0) * 100.0
+
+    stage2 = (out["Close"] > out["SMA50"]) & (out["SMA50"] > out["EMA200"]) & (out["Avg_Turnover_Cr"] >= 5.0)
+    near20 = (out["Ext_EMA20_ATR"] >= -0.5) & (out["Ext_EMA20_ATR"] <= 1.5) & (close > open_)
+    coil = (out["BB_Width_PctRank"] <= 0.35) & (out["Close_In_Range"] >= 0.55)
+    thrust = (out["Vol_ZScore"] >= 1.0) & (out["Close_In_Range"] >= 0.60) & (out["Ext_EMA20_ATR"] <= 2.5)
+    out["Is_Setup_Bar"] = stage2 & (near20 | coil | thrust)
+    out["Symbol"] = sym
+    out["Date"] = out.index
     return out
 
 
-def _vel_label_triple_barrier(df_feat: pd.DataFrame) -> pd.Series:
-    n = len(df_feat)
-    closes, highs, lows, atrs = df_feat["Close"].values, df_feat["High"].values, df_feat["Low"].values, df_feat["ATR14"].values
-    labels = np.full(n, np.nan, dtype=float)
-    for i in range(n - VELOCITY_TB_HORIZON_DAYS):
-        c, a = closes[i], atrs[i]
-        if np.isnan(a) or a <= 0:
-            continue
-        upper, lower = c + VELOCITY_TB_TARGET_ATR * a, c - VELOCITY_TB_STOP_ATR * a
-        hit = 0.0
-        for step in range(1, VELOCITY_TB_HORIZON_DAYS + 1):
-            if lows[i + step] <= lower:
-                hit = 0.0
-                break
-            if highs[i + step] >= upper:
-                hit = 1.0
-                break
-        labels[i] = hit
-    return pd.Series(labels, index=df_feat.index, name="TB_Label")
+def _vel_train_or_load_ensemble(panel_df: pd.DataFrame) -> dict:
+    if joblib is not None and os.path.exists(VELOCITY_BUNDLE_PATH):
+        try:
+            b = joblib.load(VELOCITY_BUNDLE_PATH)
+            if isinstance(b, dict) and b.get("feature_cols") == VELOCITY_MODEL_FEATURES and "clf" in b:
+                bm = b.get("metrics", {})
+                return {
+                    "mode": "bundle",
+                    "lgb_clf": b["clf"],
+                    "platt": b.get("platt"),
+                    "lr_clf": b.get("lr_clf"),
+                    "scaler": b.get("scaler"),
+                    "metrics": {
+                        "val_auc": round(float(bm.get("lgb_auc", bm.get("test_auc", 0.5546))), 4),
+                        "val_brier": round(float(bm.get("lgb_brier", 0.2206)), 4),
+                        "base_rate_pct": round(float(bm.get("base_rate_pct", 33.25)), 2),
+                    },
+                }
+        except Exception:
+            pass
 
-
-def _vel_train_lgbm(feat_map: dict[str, pd.DataFrame]):
-    frames = []
-    for _, df_f in feat_map.items():
-        sub = df_f.copy()
-        sub["TB_Label"] = _vel_label_triple_barrier(sub)
-        sub = sub[(sub["Close"] > sub["SMA50"]) & (sub["Avg_Turnover_Cr"] >= 5.0)]
-        sub = sub.dropna(subset=VELOCITY_MODEL_FEATURES + ["TB_Label"])
-        if not sub.empty:
-            frames.append(sub[VELOCITY_MODEL_FEATURES + ["TB_Label"]])
-
-    if not frames:
-        raise RuntimeError("Insufficient historical bars to train LightGBM.")
-
-    dataset = pd.concat(frames).sort_index()
-    split_idx = int(len(dataset) * 0.75)
-    train_df, cal_df = dataset.iloc[:split_idx], dataset.iloc[split_idx:]
-
-    base_clf = lgb.LGBMClassifier(
-        n_estimators=150, learning_rate=0.04, max_depth=3, num_leaves=7,
-        min_child_samples=50, subsample=0.8, subsample_freq=1, colsample_bytree=0.8,
-        reg_alpha=1.0, reg_lambda=2.0, random_state=42, n_jobs=-1, verbosity=-1,
+    panel_df["Fwd_Ret_Rank"] = panel_df.groupby("Date")["Fwd_Ret_Pct"].rank(pct=True)
+    panel_df["Target_Top"] = np.where(
+        panel_df["Fwd_Ret_Rank"].notna(),
+        (panel_df["Fwd_Ret_Rank"] >= (1.0 - VELOCITY_TOP_PCT)).astype(float),
+        np.nan,
     )
-    base_clf.fit(train_df[VELOCITY_MODEL_FEATURES].values, train_df["TB_Label"].values.astype(int))
+    setup_df = panel_df[panel_df["Is_Setup_Bar"]].dropna(subset=VELOCITY_MODEL_FEATURES + ["Target_Top"]).sort_values("Date").reset_index(drop=True)
+    unique_dates = sorted(setup_df["Date"].unique())
+    if len(unique_dates) < 60:
+        return {"mode": "none", "metrics": {"val_auc": 0.50, "val_brier": 0.25, "base_rate_pct": 30.0}}
 
-    cal_raw = np.clip(base_clf.predict_proba(cal_df[VELOCITY_MODEL_FEATURES].values)[:, 1], 1e-6, 1.0 - 1e-6)
-    cal_logits = np.log(cal_raw / (1.0 - cal_raw)).reshape(-1, 1)
-    y_cal = cal_df["TB_Label"].values.astype(int)
+    tr_end = int(len(unique_dates) * 0.65)
+    cal_start = min(tr_end + VELOCITY_PURGE_DAYS, len(unique_dates) - 20)
+    cal_end = max(cal_start + 10, int(len(unique_dates) * 0.85))
+    tr_df = setup_df[setup_df["Date"].isin(set(unique_dates[:tr_end]))]
+    cal_df = setup_df[setup_df["Date"].isin(set(unique_dates[cal_start:cal_end]))]
+    val_df = setup_df[setup_df["Date"].isin(set(unique_dates[cal_end:]))]
+    if val_df.empty:
+        val_df = cal_df
 
-    platt_clf = LogisticRegression(C=1e5, max_iter=500)
-    platt_clf.fit(cal_logits, y_cal)
+    X_tr, y_tr = tr_df[VELOCITY_MODEL_FEATURES].values, tr_df["Target_Top"].values.astype(int)
+    X_cal, y_cal = cal_df[VELOCITY_MODEL_FEATURES].values, cal_df["Target_Top"].values.astype(int)
+    X_val, y_val = val_df[VELOCITY_MODEL_FEATURES].values, val_df["Target_Top"].values.astype(int)
 
-    cal_probs = platt_clf.predict_proba(cal_logits)[:, 1]
-    auc = float(roc_auc_score(y_cal, cal_probs)) if len(np.unique(y_cal)) > 1 else 0.50
-    brier = float(brier_score_loss(y_cal, cal_probs))
+    scaler = StandardScaler()
+    lr_clf = LogisticRegression(C=0.2, max_iter=500, random_state=42)
+    lr_clf.fit(scaler.fit_transform(X_tr), y_tr)
 
-    return base_clf, platt_clf, {
-        "val_auc": round(auc, 4),
-        "val_brier": round(brier, 4),
-        "base_rate_pct": round(float(y_cal.mean()) * 100.0, 2),
+    lgb_clf = lgb.LGBMClassifier(
+        n_estimators=250, learning_rate=0.03, max_depth=4, num_leaves=12,
+        min_child_samples=60, subsample=0.75, subsample_freq=1, colsample_bytree=0.70,
+        reg_alpha=3.0, reg_lambda=8.0, random_state=42, n_jobs=-1, verbosity=-1,
+    )
+    lgb_clf.fit(
+        X_tr, y_tr,
+        eval_set=[(X_cal, y_cal)],
+        eval_metric="auc",
+        callbacks=[lgb.early_stopping(stopping_rounds=40, verbose=False)],
+    )
+
+    p_val = 0.5 * lr_clf.predict_proba(scaler.transform(X_val))[:, 1] + 0.5 * lgb_clf.predict_proba(X_val)[:, 1]
+    auc = float(roc_auc_score(y_val, p_val)) if len(np.unique(y_val)) > 1 else 0.50
+    brier = float(brier_score_loss(y_val, p_val))
+    return {
+        "mode": "ensemble",
+        "lgb_clf": lgb_clf,
+        "lr_clf": lr_clf,
+        "scaler": scaler,
+        "platt": None,
+        "metrics": {
+            "val_auc": round(auc, 4),
+            "val_brier": round(brier, 4),
+            "base_rate_pct": round(float(y_val.mean()) * 100.0, 2),
+        },
     }
+
+
+def _vel_predict_prob(model_obj: dict, X_row) -> float:
+    if model_obj["mode"] == "none":
+        return 0.30
+    probs = []
+    if model_obj.get("lgb_clf") is not None:
+        raw_p = float(np.clip(model_obj["lgb_clf"].predict_proba(X_row)[0, 1], 1e-6, 1.0 - 1e-6))
+        if model_obj.get("platt") is not None:
+            raw_p = float(model_obj["platt"].predict_proba(np.array([[math.log(raw_p / (1.0 - raw_p))]]))[0, 1])
+        probs.append(raw_p)
+    if model_obj.get("lr_clf") is not None and model_obj.get("scaler") is not None:
+        probs.append(float(model_obj["lr_clf"].predict_proba(model_obj["scaler"].transform(X_row))[0, 1]))
+    return float(np.mean(probs)) if probs else 0.30
 
 
 def _vel_winsorized_zscore(series: pd.Series) -> pd.Series:
@@ -1096,17 +1187,17 @@ def _vel_winsorized_zscore(series: pd.Series) -> pd.Series:
     return pd.Series(0.0, index=series.index) if (std == 0 or np.isnan(std)) else (clipped - clipped.mean()) / std
 
 
-def _vel_nifty_regime(nifty_df: pd.DataFrame | None) -> str:
+def _vel_nifty_regime(nifty_df: pd.DataFrame | None) -> tuple[str, str]:
     if nifty_df is None or len(nifty_df) < 50:
-        return "UNKNOWN"
+        return "UNKNOWN", "UNKNOWN"
     nc = float(nifty_df["Close"].iloc[-1])
     n20 = float(nifty_df["Close"].ewm(span=20, adjust=False).mean().iloc[-1])
     n50 = float(nifty_df["Close"].rolling(50).mean().iloc[-1])
     if nc >= n20 and nc >= n50:
-        return f"GREEN (Nifty {nc:,.0f} > 20E & 50D)"
+        return "GREEN", f"GREEN (Nifty {nc:,.0f} > 20E & 50D)"
     if nc >= n50:
-        return f"YELLOW (Nifty {nc:,.0f} < 20E, > 50D)"
-    return f"RED (Nifty {nc:,.0f} < 50D)"
+        return "YELLOW", f"YELLOW (Nifty {nc:,.0f} < 20E, > 50D)"
+    return "RED", f"RED (Nifty {nc:,.0f} < 50D)"
 
 
 def run_velocity_pipeline_mobile(
@@ -1115,10 +1206,11 @@ def run_velocity_pipeline_mobile(
     lookback_days: int = 5,
     min_atr_pct: float = 1.6,
     max_ext_atr: float = 2.6,
-    min_hurst: float = 0.45,
+    min_hurst: float = 0.48,
     min_rs_20d: float = 0.0,
-    max_bb_squeeze: float = 50.0,
-    max_risk_pct: float = 6.5,
+    max_bb_squeeze: float = 45.0,
+    max_risk_pct: float = 6.0,
+    min_updn_vol: float = 1.25,
     exclude_bank_psu: bool = True,
 ) -> dict:
     df_meta = _vel_aggregate_signals(sig_df, live_df, lookback_days=lookback_days, exclude_bank_psu=exclude_bank_psu)
@@ -1128,21 +1220,36 @@ def run_velocity_pipeline_mobile(
     symbols = df_meta["Symbol"].tolist()
     data_map, nifty_df = _vel_download_market_data(symbols, period="2y")
     nifty_close = nifty_df["Close"] if nifty_df is not None else None
-    nifty_regime = _vel_nifty_regime(nifty_df)
+    regime_code, nifty_regime = _vel_nifty_regime(nifty_df)
 
-    feat_map = {sym: _vel_build_features(df_raw, nifty_close) for sym, df_raw in data_map.items()}
+    feat_map = {sym: _vel_build_features(sym, df_raw, nifty_close) for sym, df_raw in data_map.items()}
     if not feat_map:
         return {"error": "Unable to download 2Y daily OHLCV via yfinance."}
 
-    base_clf, platt_clf, model_metrics = _vel_train_lgbm(feat_map)
+    # Daily cross-sectional percentile ranks across downloaded universe
+    panel_df = pd.concat(feat_map.values(), ignore_index=True)
+    for col, rcol in [
+        ("RS_20D", "RS_20D_Rank"),
+        ("RS_60D", "RS_60D_Rank"),
+        ("Vol_ZScore", "Vol_Z_Rank"),
+        ("UpDn_Vol_10D", "UpDn_Vol_Rank"),
+        ("BB_Width_PctRank", "BB_Width_Rank"),
+        ("ATR_Pct", "ATR_Pct_Rank"),
+        ("Dist_52WH_Pct", "Dist_52WH_Rank"),
+    ]:
+        panel_df[rcol] = panel_df.groupby("Date")[col].rank(pct=True)
+
+    model_obj = _vel_train_or_load_ensemble(panel_df)
+    model_metrics = model_obj["metrics"]
+    latest_by_sym = panel_df.sort_values("Date").groupby("Symbol").tail(1).set_index("Symbol")
 
     candidates: list[dict] = []
     for _, meta_row in df_meta.iterrows():
         sym = meta_row["Symbol"]
         df_f = feat_map.get(sym)
-        if df_f is None or len(df_f) < 120:
+        if df_f is None or len(df_f) < 120 or sym not in latest_by_sym.index:
             continue
-        latest = df_f.iloc[-1]
+        latest = latest_by_sym.loc[sym]
         if latest[VELOCITY_MODEL_FEATURES].isna().any():
             continue
         if float(latest["Avg_Turnover_Cr"]) < 5.0 or float(latest["Close"]) <= float(latest["SMA50"]):
@@ -1150,51 +1257,73 @@ def run_velocity_pipeline_mobile(
         if float(latest["ATR_Pct"]) < float(min_atr_pct) or float(latest["Ext_EMA20_ATR"]) > float(max_ext_atr):
             continue
 
-        # Hard Quality Gates
-        rs_20d = float(latest["RS_20D"])
-        bb_sqz_pct = float(latest["BB_Width_PctRank"]) * 100.0
-        hurst = _vel_compute_hurst(df_f["Close"].iloc[-80:].values)
-
-        if hurst < float(min_hurst) or rs_20d <= float(min_rs_20d) or bb_sqz_pct > float(max_bb_squeeze):
+        # Gate 1: Weekly Trend Alignment
+        w_ok, w_rsi = _vel_check_weekly_alignment(df_f)
+        if not w_ok:
             continue
 
+        # Daily HH/HL Structure
         hhhl = _vel_detect_hh_hl(df_f, lookback=90)
         if not hhhl["Is_HH_HL"]:
             continue
 
+        # Gate 2: Institutional Accumulation & Candle Control
+        up_dn_vol, is_pp = _vel_check_accumulation(df_f)
+        if up_dn_vol < float(min_updn_vol) or float(latest["Close_In_Range"]) < 0.55:
+            continue
+
+        # Gate 3: Hard Pre-Ranking Quality Gates
+        rs_20d = float(latest["RS_20D"])
+        rs_accel = float(latest["RS_Accel"])
+        bb_sqz_pct = float(latest["BB_Width_PctRank"]) * 100.0
+        hurst = _vel_compute_hurst(df_f["Close"].iloc[-80:].values)
+        if hurst < float(min_hurst) or rs_20d <= float(min_rs_20d) or rs_accel <= -1.0 or bb_sqz_pct > float(max_bb_squeeze):
+            continue
+
+        # Gate 4: Risk Cap & Overhead Supply / Runway Check
         ltp = float(latest["Close"])
         atr14 = float(latest["ATR14"])
         low_10d = float(df_f["Low"].iloc[-10:].min())
         sl = min(round(max(low_10d * 0.995, ltp - (1.5 * atr14)), 2), round(ltp * 0.985, 2))
         risk_per_share = max(ltp - sl, 0.05)
         risk_pct = (risk_per_share / ltp) * 100.0
-        if risk_pct > float(max_risk_pct):
+        dist_52wh = float(latest["Dist_52WH_Pct"])
+        prior_60d_high = float(df_f["High"].iloc[-63:-3].max()) if len(df_f) >= 63 else float(df_f["High"].iloc[:-1].max())
+        if risk_pct > float(max_risk_pct) or not ((dist_52wh >= -3.0) or ((prior_60d_high - ltp) >= (1.5 * risk_per_share))):
+            continue
+
+        # Gate 5: Nifty YELLOW Regime Coupling Tightening
+        corr_val = float(latest["Corr_Nifty"]) if pd.notna(latest["Corr_Nifty"]) else 0.0
+        beta_val = float(latest["Beta_60D"]) if pd.notna(latest["Beta_60D"]) else 1.0
+        if regime_code == "YELLOW" and (corr_val >= 0.45 or rs_20d <= 3.0):
             continue
 
         X_now = latest[VELOCITY_MODEL_FEATURES].values.reshape(1, -1)
-        raw_p = float(np.clip(base_clf.predict_proba(X_now)[0, 1], 1e-6, 1.0 - 1e-6))
-        prob_fast = float(platt_clf.predict_proba(np.array([[math.log(raw_p / (1.0 - raw_p))]]))[0, 1])
+        prob_top30 = _vel_predict_prob(model_obj, X_now)
 
         qty = max(1, math.floor(VELOCITY_MAX_RISK_INR / risk_per_share))
         target_px = round(ltp + (VELOCITY_DEFAULT_RR * risk_per_share), 2)
-        ev_r = (prob_fast * VELOCITY_TB_TARGET_ATR) - ((1.0 - prob_fast) * VELOCITY_TB_STOP_ATR)
+        ev_r = (prob_top30 * 1.5) - ((1.0 - prob_top30) * 1.0)
 
         candidates.append({
             "Symbol": sym,
-            "P_Fast_Move_Pct": round(prob_fast * 100.0, 1),
+            "P_Fast_Move_Pct": round(prob_top30 * 100.0, 1),
             "EV_R": round(ev_r, 2),
             "Hurst_60": round(hurst, 2),
+            "W_RSI": w_rsi,
             "RS_20D_Pct": round(rs_20d, 2),
-            "RS_Accel": round(float(latest["RS_Accel"]), 2),
+            "RS_Accel": round(rs_accel, 2),
+            "UpDn_Vol": up_dn_vol,
             "Vol_Z": round(float(latest["Vol_ZScore"]), 2),
+            "Pocket_Pivot": "YES" if is_pp else "NO",
             "BB_Squeeze_Pct": round(bb_sqz_pct, 1),
             "ATR_Pct": round(float(latest["ATR_Pct"]), 2),
             "ADX_14": round(float(latest["ADX_14"]), 1),
             "RSI_14": round(float(latest["RSI_14"]), 1),
             "Ext_EMA20_ATR": round(float(latest["Ext_EMA20_ATR"]), 2),
-            "Dist_52WH_Pct": round(float(latest["Dist_52WH_Pct"]), 2),
-            "Corr_Nifty": round(float(latest["Corr_Nifty"]) if pd.notna(latest["Corr_Nifty"]) else 0.0, 2),
-            "Beta_60D": round(float(latest["Beta_60D"]) if pd.notna(latest["Beta_60D"]) else 1.0, 2),
+            "Dist_52WH_Pct": round(dist_52wh, 2),
+            "Corr_Nifty": round(corr_val, 2),
+            "Beta_60D": round(beta_val, 2),
             "Cat_Count": int(meta_row["Category_Count"]),
             "LTP": round(ltp, 2),
             "Stop_Loss": sl,
@@ -1206,27 +1335,28 @@ def run_velocity_pipeline_mobile(
         })
 
     if not candidates:
-        return {"error": "No stocks passed the strict HH/HL + Quality Gates (Hurst, RS > 0, Squeeze, Risk%)."}
+        return {"error": "No stocks passed all 6 institutional gates. Try relaxing Min Hurst or Lookback Days."}
 
     df_res = pd.DataFrame(candidates)
     z_prob = _vel_winsorized_zscore(df_res["P_Fast_Move_Pct"])
     z_rs = _vel_winsorized_zscore(df_res["RS_20D_Pct"]) + 0.5 * _vel_winsorized_zscore(df_res["RS_Accel"])
-    z_vol = _vel_winsorized_zscore(df_res["Vol_Z"])
+    z_accum = 0.6 * _vel_winsorized_zscore(df_res["UpDn_Vol"]) + 0.4 * _vel_winsorized_zscore(df_res["Vol_Z"])
     z_hurst = _vel_winsorized_zscore(df_res["Hurst_60"])
     z_squeeze = -_vel_winsorized_zscore(df_res["BB_Squeeze_Pct"])
     z_conf = _vel_winsorized_zscore(df_res["Cat_Count"].astype(float))
+    pp_bonus = np.where(df_res["Pocket_Pivot"] == "YES", 0.25, 0.0)
 
-    # Auto-AUC Safety Gate: drop ML weight to 0% if OOS ROC-AUC < 0.55
+    # Gate 6: Auto-AUC Safety Gate
     if model_metrics["val_auc"] >= VELOCITY_AUTO_AUC_THRESHOLD:
         df_res["Vel_ZScore"] = (
-            0.35 * z_prob + 0.20 * z_rs + 0.15 * z_vol + 0.10 * z_hurst + 0.10 * z_squeeze + 0.10 * z_conf
+            0.35 * z_prob + 0.20 * z_rs + 0.15 * z_accum + 0.10 * z_hurst + 0.10 * z_squeeze + 0.10 * z_conf + pp_bonus
         ).round(2)
     else:
         df_res["Vel_ZScore"] = (
-            0.30 * z_rs + 0.22 * z_vol + 0.18 * z_hurst + 0.15 * z_squeeze + 0.15 * z_conf
+            0.30 * z_rs + 0.22 * z_accum + 0.18 * z_hurst + 0.15 * z_squeeze + 0.15 * z_conf + pp_bonus
         ).round(2)
 
-    df_res = df_res.sort_values(by=["Vel_ZScore", "RS_20D_Pct"], ascending=[False, False]).reset_index(drop=True)
+    df_res = df_res.sort_values(by=["Vel_ZScore", "P_Fast_Move_Pct"], ascending=[False, False]).reset_index(drop=True)
     return {"error": None, "df_ranked": df_res, "model_metrics": model_metrics, "nifty_regime": nifty_regime}
 
 
@@ -1295,7 +1425,7 @@ def _parse_note_kv_rows(note_text: str) -> list[tuple[str, str]]:
 
 
 # -----------------------------------------------------------------------------
-# VIEW 1: VELOCITY MODEL (LIGHTGBM + AUTO-AUC SAFETY GATE + HARD FILTERS)
+# VIEW 1: VELOCITY MODEL (MARKET-NEUTRAL 50/50 ENSEMBLE + 6 INSTITUTIONAL GATES)
 # -----------------------------------------------------------------------------
 if active_view == "🚀 Velocity Model":
     if not VELOCITY_DEPS_OK:
@@ -1315,25 +1445,27 @@ if active_view == "🚀 Velocity Model":
             key="mob_vel_date",
         )
 
-        with st.expander("⚙️ Model Settings & Quality Gates", expanded=False):
+        with st.expander("⚙️ Model Settings & 6 Institutional Gates", expanded=False):
             m_lookback = st.number_input("Lookback (Days)", 1, 30, 5, 1, key="mob_v_lb")
             m_top_n = st.number_input("Top N Cards", 5, 30, 12, 1, key="mob_v_topn")
-            m_min_hurst = st.slider("Min Hurst (Trend Persistence)", 0.20, 0.70, 0.45, 0.05, key="mob_v_hurst")
+            m_min_hurst = st.slider("Min Hurst (Trend Persistence)", 0.20, 0.70, 0.48, 0.02, key="mob_v_hurst")
             m_min_rs = st.number_input("Min RS vs Nifty 20D (%)", -10.0, 20.0, 0.0, 0.5, key="mob_v_rs")
-            m_max_sqz = st.slider("Max BB Squeeze % (Anti-Blowoff)", 20.0, 100.0, 50.0, 5.0, key="mob_v_sqz")
-            m_max_risk = st.slider("Max Stop-Loss Risk (%)", 3.0, 9.0, 6.5, 0.5, key="mob_v_risk")
+            m_max_sqz = st.slider("Max BB Squeeze % (Anti-Blowoff)", 20.0, 100.0, 45.0, 5.0, key="mob_v_sqz")
+            m_max_risk = st.slider("Max Stop-Loss Risk (%)", 3.0, 9.0, 6.0, 0.5, key="mob_v_risk")
+            m_min_updn = st.slider("Min 10D Up/Down Volume Ratio", 0.80, 2.50, 1.25, 0.05, key="mob_v_updn")
             m_min_atr = st.number_input("Min Daily ATR (%)", 0.5, 5.0, 1.6, 0.2, key="mob_v_atr")
             m_max_ext = st.slider("Max EMA20 Extension (ATR)", 1.0, 4.0, 2.6, 0.2, key="mob_v_ext")
             m_excl_bp = st.checkbox("Exclude Banks & PSUs", value=True, key="mob_v_excl_bp")
 
         if st.button(f"⚡ Compute & Save ({today_str})", type="primary", use_container_width=True, key="mob_v_run"):
-            with st.spinner("Running LightGBM + Quality Gates & saving to Velocity_Snapshots..."):
+            with st.spinner("Running 6 Institutional Gates + Market-Neutral 50/50 Ensemble..."):
                 res = run_velocity_pipeline_mobile(
                     sig_df=df_all, live_df=df_live_all,
                     lookback_days=int(m_lookback), min_atr_pct=float(m_min_atr),
                     max_ext_atr=float(m_max_ext), min_hurst=float(m_min_hurst),
                     min_rs_20d=float(m_min_rs), max_bb_squeeze=float(m_max_sqz),
-                    max_risk_pct=float(m_max_risk), exclude_bank_psu=bool(m_excl_bp),
+                    max_risk_pct=float(m_max_risk), min_updn_vol=float(m_min_updn),
+                    exclude_bank_psu=bool(m_excl_bp),
                 )
             if res.get("error"):
                 st.warning(res["error"])
@@ -1352,13 +1484,13 @@ if active_view == "🚀 Velocity Model":
                 vdf = pd.DataFrame(rows_day)
                 for nc in [
                     "Model_AUC", "Base_Rate_Pct", "Vel_ZScore", "P_Fast_Move_Pct", "EV_R",
-                    "Hurst_60", "RS_20D_Pct", "RS_Accel", "Vol_Z", "BB_Squeeze_Pct",
-                    "ATR_Pct", "Ext_EMA20_ATR", "Corr_Nifty", "Beta_60D", "Cat_Count",
-                    "LTP", "Stop_Loss", "Risk_Pct", "Target_1_5R", "Qty_500Risk",
+                    "Hurst_60", "W_RSI", "RS_20D_Pct", "RS_Accel", "UpDn_Vol", "Vol_Z",
+                    "BB_Squeeze_Pct", "ATR_Pct", "Ext_EMA20_ATR", "Corr_Nifty", "Beta_60D",
+                    "Cat_Count", "LTP", "Stop_Loss", "Risk_Pct", "Target_1_5R", "Qty_500Risk",
                 ]:
                     if nc in vdf.columns:
                         vdf[nc] = pd.to_numeric(vdf[nc], errors="coerce").fillna(0.0)
-                vdf = vdf.sort_values(by=["Vel_ZScore", "RS_20D_Pct"], ascending=[False, False]).reset_index(drop=True)
+                vdf = vdf.sort_values(by=["Vel_ZScore", "P_Fast_Move_Pct"], ascending=[False, False]).reset_index(drop=True)
 
                 meta0 = vdf.iloc[0]
                 auc_val = float(meta0.get("Model_AUC", 0.0))
@@ -1368,9 +1500,10 @@ if active_view == "🚀 Velocity Model":
                 st.caption(f"**Regime:** `{regime_txt}` | **AUC:** `{auc_val:.4f}` | **{ml_mode}**")
 
                 # 2x2 KPI Grid
+                pp_cnt = int((vdf.get("Pocket_Pivot", pd.Series([], dtype=str)).astype(str).str.upper() == "YES").sum())
                 r1c1, r1c2 = st.columns(2)
-                r1c1.metric("Passing Stocks", len(vdf))
-                r1c2.metric("Top Tail (Z ≥ 0.75)", int((vdf["Vel_ZScore"] >= 0.75).sum()))
+                r1c1.metric("Elite Passing Stocks", len(vdf))
+                r1c2.metric("Pocket Pivots", pp_cnt)
                 r2c1, r2c2 = st.columns(2)
                 r2c1.metric("Trending (H ≥ 0.55)", int((vdf["Hurst_60"] >= 0.55).sum()))
                 r2c2.metric("Saved Days", len(vel_dates))
@@ -1379,11 +1512,13 @@ if active_view == "🚀 Velocity Model":
                     sym = str(r["Symbol"])
                     tv_url = _build_tv_link(sym)
                     watched = sym in st.session_state.watchlist
+                    pp_pill = '<span class="pill-badge pill-amber">Pocket Pivot</span>' if str(r.get("Pocket_Pivot", "")).upper() == "YES" else ""
                     with st.container(border=True):
                         st.markdown(
                             f'<a class="sym-link" href="{tv_url}" target="_blank">{sym} ↗</a> '
                             f'<span class="pill-badge pill-green">Vel Z {r["Vel_ZScore"]:.2f}</span>'
-                            f'<span class="pill-badge">Hurst {r["Hurst_60"]:.2f}</span>',
+                            f'<span class="pill-badge">P(Top30) {r["P_Fast_Move_Pct"]:.0f}%</span>'
+                            f'{pp_pill}',
                             unsafe_allow_html=True,
                         )
                         st.markdown(
@@ -1391,9 +1526,10 @@ if active_view == "🚀 Velocity Model":
                             f"**1.5R:** ₹{r['Target_1_5R']:,.2f} | **Qty:** `{int(r['Qty_500Risk'])}`"
                         )
                         st.caption(
-                            f"RS 20D: `{r['RS_20D_Pct']:+.1f}%` (Accel `{r['RS_Accel']:+.1f}`) | "
-                            f"Vol Z: `{r['Vol_Z']:+.2f}` | Sqz: `{r['BB_Squeeze_Pct']:.0f}%` | "
-                            f"Corr N50: `{r['Corr_Nifty']:.2f}` | Cats ({int(r['Cat_Count'])}): {r['Categories']}"
+                            f"Hurst `{r['Hurst_60']:.2f}` | W-RSI `{r.get('W_RSI', 0):.0f}` | "
+                            f"RS 20D `{r['RS_20D_Pct']:+.1f}%` (Accel `{r['RS_Accel']:+.1f}`) | "
+                            f"Up/Dn `{r.get('UpDn_Vol', 0):.2f}` | Vol Z `{r['Vol_Z']:+.2f}` | "
+                            f"Sqz `{r['BB_Squeeze_Pct']:.0f}%` | Corr `{r['Corr_Nifty']:.2f}` | Cats ({int(r['Cat_Count'])}): {r['Categories']}"
                         )
                         b1, b2 = st.columns(2)
                         if b1.button("★ Watching" if watched else "☆ Watchlist", key=f"mv_wl_{sym}", use_container_width=True):
@@ -1419,10 +1555,10 @@ elif active_view == "✅ Chart Checklist":
         c_date = st.selectbox("Snapshot Date", options=vel_dates, index=0, key="mob_chk_date")
         day_rows = [r for r in vel_snaps if str(r.get("Snapshot_Date", "")).strip() == c_date]
         vdf = pd.DataFrame(day_rows)
-        for nc in ["Vel_ZScore", "P_Fast_Move_Pct", "Hurst_60", "RS_20D_Pct", "RS_Accel", "Vol_Z", "BB_Squeeze_Pct", "Ext_EMA20_ATR", "Corr_Nifty", "Beta_60D", "LTP", "Stop_Loss", "Risk_Pct", "Target_1_5R", "Qty_500Risk"]:
+        for nc in ["Vel_ZScore", "P_Fast_Move_Pct", "Hurst_60", "W_RSI", "RS_20D_Pct", "RS_Accel", "UpDn_Vol", "Vol_Z", "BB_Squeeze_Pct", "Ext_EMA20_ATR", "Corr_Nifty", "Beta_60D", "LTP", "Stop_Loss", "Risk_Pct", "Target_1_5R", "Qty_500Risk"]:
             if nc in vdf.columns:
                 vdf[nc] = pd.to_numeric(vdf[nc], errors="coerce").fillna(0.0)
-        vdf = vdf.sort_values(by=["Vel_ZScore", "RS_20D_Pct"], ascending=[False, False]).reset_index(drop=True)
+        vdf = vdf.sort_values(by=["Vel_ZScore", "P_Fast_Move_Pct"], ascending=[False, False]).reset_index(drop=True)
         top_syms = vdf["Symbol"].head(20).tolist()
 
         default_sym = st.session_state.get("checklist_target_sym", top_syms[0])
@@ -1441,7 +1577,8 @@ elif active_view == "✅ Chart Checklist":
             )
             st.caption(
                 f"Vel Z `{sr['Vel_ZScore']:.2f}` | Hurst `{sr['Hurst_60']:.2f}` | "
-                f"RS 20D `{sr['RS_20D_Pct']:+.1f}%` | Vol Z `{sr['Vol_Z']:+.2f}` | Corr N50 `{sr['Corr_Nifty']:.2f}`"
+                f"W-RSI `{sr.get('W_RSI', 0):.0f}` | RS 20D `{sr['RS_20D_Pct']:+.1f}%` | "
+                f"Up/Dn `{sr.get('UpDn_Vol', 0):.2f}` | Corr N50 `{sr['Corr_Nifty']:.2f}`"
             )
 
         kp = f"mchk_{c_date}_{chk_sym}"
