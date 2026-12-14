@@ -4391,8 +4391,97 @@ with tab_live_stream:
                         st.session_state.editing_note_for = None
                         st.rerun()
 
+
+
+def _build_watchlist_category_context(
+    sym: str,
+    parts_list: list[str],
+    cat_perf_df: pd.DataFrame | None,
+    detail_df: pd.DataFrame | None,
+) -> tuple[list[str], list[str]]:
+    """
+    Matches a shortlisted stock's discovery categories/sources against the
+    historical Category Scorecard and Signal-by-Signal history from the Performance tab.
+    Returns (category_insights_lines, stock_past_hits_lines).
+    """
+    cat_lines: list[str] = []
+    past_lines: list[str] = []
+
+    if cat_perf_df is None or cat_perf_df.empty:
+        return cat_lines, past_lines
+
+    perf_lookup: dict[str, dict] = {}
+    for _, pr in cat_perf_df.iterrows():
+        c_name = str(pr.get("Category", "")).strip()
+        if c_name:
+            perf_lookup[c_name.lower()] = pr.to_dict()
+
+    matched_cats: list[str] = []
+    for label in parts_list:
+        raw_part = label.split(" (")[0].split(" — ")[0].strip()
+        candidates_to_check = [raw_part]
+        if raw_part.startswith("Live: "):
+            candidates_to_check.append(raw_part.replace("Live: ", "", 1).strip())
+        if raw_part.upper() == "QUANT":
+            candidates_to_check.append("Quant Engine")
+        if raw_part.upper() == "VELOCITY MODEL":
+            candidates_to_check.append("Velocity Model")
+
+        for cand in candidates_to_check:
+            p_info = perf_lookup.get(cand.lower())
+            if p_info and p_info["Category"] not in matched_cats:
+                matched_cats.append(p_info["Category"])
+                n_val = int(p_info.get("Signals_N", 0) or 0)
+                h2_val = float(p_info.get("Hit_2Pct_Rate", 0.0) or 0.0)
+                h3_val = float(p_info.get("Hit_3Pct_Rate", 0.0) or 0.0)
+                h52_val = float(p_info.get("Hit_52W_High_Rate", 0.0) or 0.0)
+                avg_t_val = float(p_info.get("Avg_Ret_Today_Pct", 0.0) or 0.0)
+                cat_lines.append(
+                    f"`{p_info['Category']}` (N={n_val}): ≥+2% `{h2_val:.1f}%` · ≥+3% `{h3_val:.1f}%` · 52W High `{h52_val:.1f}%` · Avg Today `{avg_t_val:+.2f}%`"
+                )
+                break
+
+    if detail_df is not None and not detail_df.empty and "Symbol" in detail_df.columns:
+        s_hist = detail_df[detail_df["Symbol"].str.upper() == sym.strip().upper()]
+        if not s_hist.empty:
+            for _, sr in s_hist.head(4).iterrows():
+                sig_d = str(sr.get("Signal_Date", "")).strip()
+                s_cat = str(sr.get("Category", "")).strip()
+                ret_t = float(sr.get("Ret_Today_Pct", 0.0) or 0.0)
+                peak_p = float(sr.get("Max_Post_Gain_Pct", 0.0) or 0.0)
+                flags = []
+                if bool(sr.get("Hit_2Pct")):
+                    flags.append("≥+2%")
+                if bool(sr.get("Hit_3Pct")):
+                    flags.append("≥+3%")
+                if bool(sr.get("Hit_52W_High")):
+                    flags.append("52W High")
+                flag_txt = ", ".join(flags) if flags else "No target hit yet"
+                past_lines.append(
+                    f"`{sig_d}` [{s_cat}]: Peak `{peak_p:+.2f}%` · Today `{ret_t:+.2f}%` ({flag_txt})"
+                )
+
+    return cat_lines, past_lines
+
+
 with tab_watchlist:
     st.markdown("### ⭐ Shortlisted Watchlist")
+    wl_perf_dur = st.selectbox(
+        "Category Performance Window",
+        options=list(PERFORMANCE_DURATION_DAYS.keys()),
+        index=2,  # Default: "Last Month"
+        key="wl_perf_window_combo",
+    )
+    wl_perf_report = build_category_performance_report(
+        sig_df=df_all,
+        live_df=df_live_all,
+        vel_snapshots=load_velocity_snapshots_synced(),
+        quant_df=df_quant_all,
+        duration_label=wl_perf_dur,
+        force_refresh_ohlcv=False,
+    )
+    wl_cat_perf_df = None if wl_perf_report.get("empty") else wl_perf_report.get("cat_perf_df")
+    wl_detail_df = None if wl_perf_report.get("empty") else wl_perf_report.get("detail_df")
     live_syms_all = (
         sorted(
             {
@@ -4513,6 +4602,23 @@ with tab_watchlist:
                         st.caption(
                             f"**Included in ({len(parts_list)}):** "
                             + " • ".join(parts_list)
+                        )
+
+                    cat_perf_lines, sym_past_lines = _build_watchlist_category_context(
+                        sym=sym,
+                        parts_list=parts_list,
+                        cat_perf_df=wl_cat_perf_df,
+                        detail_df=wl_detail_df,
+                    )
+                    if cat_perf_lines:
+                        st.caption(
+                            f"**Category Past Track Record ({wl_perf_dur}):** "
+                            + " | ".join(cat_perf_lines)
+                        )
+                    if sym_past_lines:
+                        st.caption(
+                            f"**{sym} Past Discovery Outcomes ({wl_perf_dur}):** "
+                            + " • ".join(sym_past_lines)
                         )
                 with c_right:
                     if st.button(
