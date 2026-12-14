@@ -246,6 +246,9 @@ AI_SNAPSHOTS_TAB_NAME = "AI_Snapshots"
 VELOCITY_SNAPSHOTS_TAB_NAME = "Velocity_Snapshots"
 CONFIG_TAB_NAME = "Config"
 QUANT_TAB_NAME = "Quant"
+OHLCV_CACHE_TAB_NAME = "OHLCV_Cache"
+OHLCV_CACHE_HEADERS = ["Symbol", "Date", "Open", "High", "Low", "Close", "Volume", "Updated_At"]
+OHLCV_LOCAL_CACHE_FILE = "ohlcv_cache_store.json"
 CONFIG_HEADERS = ["Key_Name", "Key_Value", "Updated_At"]
 
 AI_SNAPSHOT_HEADERS = [
@@ -3155,6 +3158,490 @@ def run_velocity_model_pipeline(
     }
 
 
+
+
+# -----------------------------------------------------------------------------
+# 2E. CATEGORY PERFORMANCE ENGINE + GOOGLE SHEETS OHLCV CACHE
+# -----------------------------------------------------------------------------
+PERFORMANCE_DURATION_DAYS = {
+    "Last Week": 7,
+    "Last 2 Weeks": 14,
+    "Last Month": 30,
+    "Last 2 Months": 60,
+    "Last 3 Months": 90,
+}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _fetch_ohlcv_cache_from_sheet(
+    sheet_name: str, sheet_id: str, sa_file: str
+) -> dict[str, list[dict]]:
+    cache_by_sym: dict[str, list[dict]] = {}
+    gc = _get_gspread_client(sa_file)
+    if gc is None:
+        return cache_by_sym
+    try:
+        sh = (
+            gc.open_by_key(sheet_id.strip())
+            if sheet_id and sheet_id.strip()
+            else gc.open(sheet_name)
+        )
+        ws = _get_or_create_worksheet(
+            sh, OHLCV_CACHE_TAB_NAME, OHLCV_CACHE_HEADERS, rows=4000
+        )
+        all_vals = ws.get_all_values()
+        if not all_vals or len(all_vals) < 2:
+            return cache_by_sym
+        headers = [str(h or "").strip() for h in all_vals[0]]
+        width = len(headers)
+        for r in all_vals[1:]:
+            if not any(str(c).strip() for c in r):
+                continue
+            padded = (r + [""] * max(0, width - len(r)))[:width]
+            rec = dict(zip(headers, padded))
+            sym = str(rec.get("Symbol", "")).strip().upper()
+            dt_s = str(rec.get("Date", "")).strip()
+            if not sym or not dt_s:
+                continue
+            try:
+                bar = {
+                    "Date": dt_s[:10],
+                    "Open": float(rec.get("Open", 0.0) or 0.0),
+                    "High": float(rec.get("High", 0.0) or 0.0),
+                    "Low": float(rec.get("Low", 0.0) or 0.0),
+                    "Close": float(rec.get("Close", 0.0) or 0.0),
+                    "Volume": float(rec.get("Volume", 0.0) or 0.0),
+                }
+                if bar["Close"] > 0:
+                    cache_by_sym.setdefault(sym, []).append(bar)
+            except Exception:
+                continue
+        for sym in cache_by_sym:
+            dedup = {b["Date"]: b for b in cache_by_sym[sym]}
+            cache_by_sym[sym] = [dedup[k] for k in sorted(dedup.keys())]
+    except Exception:
+        pass
+    return cache_by_sym
+
+
+def _save_ohlcv_cache_to_sheet(cache_by_sym: dict[str, list[dict]]) -> tuple[bool, str]:
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    rows_matrix: list[list] = [OHLCV_CACHE_HEADERS]
+    for sym in sorted(cache_by_sym.keys()):
+        bars = cache_by_sym.get(sym) or []
+        # Keep recent ~220 trading bars per symbol so the sheet stays fast & compact
+        for b in bars[-220:]:
+            rows_matrix.append([
+                sym,
+                b["Date"],
+                round(float(b["Open"]), 2),
+                round(float(b["High"]), 2),
+                round(float(b["Low"]), 2),
+                round(float(b["Close"]), 2),
+                int(round(float(b["Volume"]))),
+                now_str,
+            ])
+
+    save_json_store(OHLCV_LOCAL_CACHE_FILE, {
+        "updated_at": now_str,
+        "symbols": cache_by_sym,
+    })
+
+    if len(rows_matrix) <= 1:
+        return False, "No OHLCV rows to persist."
+
+    try:
+        gc = _get_gspread_client(SERVICE_ACCOUNT_FILE)
+        sh = _open_spreadsheet(gc)
+        if sh is not None:
+            ws = _get_or_create_worksheet(
+                sh, OHLCV_CACHE_TAB_NAME, OHLCV_CACHE_HEADERS, rows=max(len(rows_matrix) + 50, 1000)
+            )
+            ws.clear()
+            ws.update(range_name="A1", values=rows_matrix, value_input_option="USER_ENTERED")
+            _fetch_ohlcv_cache_from_sheet.clear()
+            return True, f"Cached {len(rows_matrix) - 1} OHLCV bars across {len(cache_by_sym)} symbols in '{OHLCV_CACHE_TAB_NAME}'."
+    except Exception as exc:
+        return False, f"Saved locally; Google Sheets '{OHLCV_CACHE_TAB_NAME}' cache write note: {exc}"
+    return False, "Google Sheets unavailable; OHLCV cached locally."
+
+
+def _fetch_daily_bars_for_perf(symbols: list[str], force_refresh: bool = False) -> tuple[dict[str, pd.DataFrame], str]:
+    local_payload = load_json_store(OHLCV_LOCAL_CACHE_FILE, {"symbols": {}})
+    cache_by_sym: dict[str, list[dict]] = {}
+    if isinstance(local_payload, dict) and isinstance(local_payload.get("symbols"), dict):
+        for s_k, b_list in local_payload["symbols"].items():
+            if isinstance(b_list, list) and b_list:
+                cache_by_sym[str(s_k).upper()] = b_list
+
+    if not force_refresh:
+        sheet_cache = _fetch_ohlcv_cache_from_sheet(
+            GOOGLE_SHEET_NAME, GOOGLE_SHEET_ID, SERVICE_ACCOUNT_FILE
+        )
+        for s_k, b_list in sheet_cache.items():
+            if b_list:
+                cache_by_sym[s_k] = b_list
+
+    today_iso = datetime.now().strftime("%Y-%m-%d")
+    missing_or_stale: list[str] = []
+    for sym in symbols:
+        s_up = sym.strip().upper()
+        if not s_up:
+            continue
+        bars = cache_by_sym.get(s_up) or []
+        if force_refresh or len(bars) < 25:
+            missing_or_stale.append(s_up)
+        else:
+            last_bar_dt = str(bars[-1].get("Date", ""))
+            # Refresh if latest cached bar is more than 3 calendar days behind today
+            try:
+                days_lag = (
+                    pd.Timestamp(today_iso) - pd.Timestamp(last_bar_dt)
+                ).days
+                if days_lag > 3:
+                    missing_or_stale.append(s_up)
+            except Exception:
+                missing_or_stale.append(s_up)
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept": "application/json,text/plain,*/*",
+    }
+
+    newly_fetched = 0
+    for sym in missing_or_stale[:35]:
+        ns_ticker = urllib.parse.quote(f"{sym}.NS")
+        fetched_ok = False
+        for host in ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]:
+            url = (
+                f"https://{host}/v8/finance/chart/{ns_ticker}"
+                "?range=6mo&interval=1d&includePrePost=false"
+            )
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    payload = json.loads(resp.read().decode("utf-8"))
+                result_list = payload.get("chart", {}).get("result") or []
+                if not result_list:
+                    continue
+                res0 = result_list[0]
+                ts_list = res0.get("timestamp") or []
+                quote = (res0.get("indicators", {}).get("quote") or [{}])[0]
+                raw_o = quote.get("open") or []
+                raw_h = quote.get("high") or []
+                raw_l = quote.get("low") or []
+                raw_c = quote.get("close") or []
+                raw_v = quote.get("volume") or []
+
+                dedup_bars: dict[str, dict] = {
+                    b["Date"]: b for b in (cache_by_sym.get(sym) or []) if b.get("Date")
+                }
+                for ts_v, o_v, h_v, l_v, c_v, v_v in zip(
+                    ts_list, raw_o, raw_h, raw_l, raw_c, raw_v
+                ):
+                    if ts_v is None or c_v is None or h_v is None or l_v is None:
+                        continue
+                    dt_str = datetime.fromtimestamp(int(ts_v)).strftime("%Y-%m-%d")
+                    c_f = float(c_v)
+                    if c_f <= 0:
+                        continue
+                    dedup_bars[dt_str] = {
+                        "Date": dt_str,
+                        "Open": float(o_v if o_v is not None else c_f),
+                        "High": float(h_v),
+                        "Low": float(l_v),
+                        "Close": c_f,
+                        "Volume": float(v_v or 0.0),
+                    }
+                if dedup_bars:
+                    cache_by_sym[sym] = [dedup_bars[k] for k in sorted(dedup_bars.keys())]
+                    newly_fetched += 1
+                    fetched_ok = True
+                    break
+            except Exception:
+                continue
+        if not fetched_ok:
+            continue
+
+    cache_status_msg = f"Cache ready ({len(cache_by_sym)} symbols in '{OHLCV_CACHE_TAB_NAME}')."
+    if newly_fetched > 0:
+        ok_c, c_msg = _save_ohlcv_cache_to_sheet(cache_by_sym)
+        cache_status_msg = f"Fetched {newly_fetched} fresh symbol(s) · {c_msg}" if ok_c else f"Fetched {newly_fetched} symbol(s) · {c_msg}"
+
+    dfs_out: dict[str, pd.DataFrame] = {}
+    for sym in symbols:
+        s_up = sym.strip().upper()
+        bars = cache_by_sym.get(s_up) or []
+        if not bars:
+            continue
+        bdf = pd.DataFrame(bars)
+        bdf["DT"] = pd.to_datetime(bdf["Date"], errors="coerce")
+        bdf = bdf.dropna(subset=["DT"]).sort_values("DT").reset_index(drop=True)
+        if not bdf.empty:
+            dfs_out[s_up] = bdf
+
+    return dfs_out, cache_status_msg
+
+
+def build_category_performance_report(
+    sig_df: pd.DataFrame,
+    live_df: pd.DataFrame,
+    vel_snapshots: list[dict],
+    quant_df: pd.DataFrame,
+    duration_label: str = "Last Month",
+    force_refresh_ohlcv: bool = False,
+) -> dict:
+    days_win = PERFORMANCE_DURATION_DAYS.get(duration_label, 30)
+    discoveries: list[dict] = []
+    all_dates: list[pd.Timestamp] = []
+
+    # 1. Signals (sheet1)
+    if sig_df is not None and not sig_df.empty:
+        for _, r in sig_df.iterrows():
+            sym = str(r.get("Symbol", "")).strip().upper()
+            cat = str(r.get("Strategy", "")).strip() or "Uncategorized"
+            dt = _vel_parse_flexible_date(r.get("Date", ""))
+            px = float(r.get("LTP", 0.0) or 0.0)
+            if sym and dt is not None:
+                all_dates.append(dt)
+                discoveries.append({
+                    "Source": "Signals",
+                    "Category": cat,
+                    "Symbol": sym,
+                    "Signal_Date": dt,
+                    "Signal_Date_Str": dt.strftime("%Y-%m-%d"),
+                    "Disc_Price": px,
+                })
+
+    # 2. Live Stream ('Signals' tab -> 20DMA, MACD, Increasing Trend, etc.)
+    if live_df is not None and not live_df.empty and "Symbol" in live_df.columns:
+        for _, r in live_df.iterrows():
+            sym = _extract_symbol_from_link(r.get("Symbol", "")).strip().upper()
+            raw_cat = str(r.get("Category", "")).strip() or "Live"
+            cat = f"Live: {raw_cat}"
+            dt = _vel_parse_flexible_date(r.get("Date", ""))
+            px = float(r.get("Close", r.get("LTP", r.get("Price", 0.0))) or 0.0)
+            if sym and dt is not None:
+                all_dates.append(dt)
+                discoveries.append({
+                    "Source": "Live Stream",
+                    "Category": cat,
+                    "Symbol": sym,
+                    "Signal_Date": dt,
+                    "Signal_Date_Str": dt.strftime("%Y-%m-%d"),
+                    "Disc_Price": px,
+                })
+
+    # 3. Velocity Model snapshots
+    if vel_snapshots:
+        for r in vel_snapshots:
+            sym = str(r.get("Symbol", "")).strip().upper()
+            dt = _vel_parse_flexible_date(r.get("Snapshot_Date", ""))
+            px = float(r.get("LTP", 0.0) or 0.0)
+            if sym and dt is not None:
+                all_dates.append(dt)
+                discoveries.append({
+                    "Source": "Velocity Model",
+                    "Category": "Velocity Model",
+                    "Symbol": sym,
+                    "Signal_Date": dt,
+                    "Signal_Date_Str": dt.strftime("%Y-%m-%d"),
+                    "Disc_Price": px,
+                })
+
+    # 4. Quant tab
+    if quant_df is not None and not quant_df.empty:
+        for _, r in quant_df.iterrows():
+            sym = str(r.get("Ticker", "")).strip().upper()
+            dt = _vel_parse_flexible_date(r.get("Latest_Date", ""))
+            px = float(r.get("Ref_Entry_Rs", r.get("Close", 0.0)) or 0.0)
+            if sym and dt is not None:
+                all_dates.append(dt)
+                discoveries.append({
+                    "Source": "Quant",
+                    "Category": "Quant Engine",
+                    "Symbol": sym,
+                    "Signal_Date": dt,
+                    "Signal_Date_Str": dt.strftime("%Y-%m-%d"),
+                    "Disc_Price": px,
+                })
+
+    if not discoveries:
+        return {"empty": True, "message": "No dated signal discoveries found across sheets."}
+
+    anchor_dt = max(all_dates)
+    cutoff_dt = anchor_dt - timedelta(days=days_win)
+
+    win_disc = [d for d in discoveries if d["Signal_Date"] >= cutoff_dt]
+    if not win_disc:
+        return {
+            "empty": True,
+            "message": f"No discoveries found in '{duration_label}' ({cutoff_dt.strftime('%Y-%m-%d')} to {anchor_dt.strftime('%Y-%m-%d')}).",
+        }
+
+    # Deduplicate unique discoveries per (Category, Symbol, Signal_Date)
+    unique_map: dict[tuple[str, str, str], dict] = {}
+    for d in win_disc:
+        key = (d["Category"], d["Symbol"], d["Signal_Date_Str"])
+        if key not in unique_map:
+            unique_map[key] = d
+        else:
+            if unique_map[key]["Disc_Price"] <= 0 and d["Disc_Price"] > 0:
+                unique_map[key]["Disc_Price"] = d["Disc_Price"]
+
+    unique_discoveries = list(unique_map.values())
+    unique_syms = sorted({d["Symbol"] for d in unique_discoveries})
+
+    bars_map, cache_status_msg = _fetch_daily_bars_for_perf(
+        unique_syms, force_refresh=force_refresh_ohlcv
+    )
+
+    evaluated_rows: list[dict] = []
+    for d in unique_discoveries:
+        sym = d["Symbol"]
+        sig_dt = d["Signal_Date"]
+        bdf = bars_map.get(sym)
+        if bdf is None or bdf.empty:
+            continue
+
+        # Discovery price: use sheet Disc_Price if > 0, else close on/before Signal_Date
+        disc_px = float(d["Disc_Price"] or 0.0)
+        on_or_before = bdf[bdf["DT"] <= sig_dt]
+        if disc_px <= 0:
+            if not on_or_before.empty:
+                disc_px = float(on_or_before.iloc[-1]["Close"])
+            else:
+                disc_px = float(bdf.iloc[0]["Close"])
+
+        if disc_px <= 0:
+            continue
+
+        # Prior 52-week (~252 trading days) high up to Signal_Date
+        prior_252 = on_or_before.iloc[-252:] if len(on_or_before) > 0 else bdf.iloc[:1]
+        prior_52w_high = float(prior_252["High"].max()) if not prior_252.empty else disc_px
+
+        # Bars strictly AFTER Signal_Date
+        later_bars = bdf[bdf["DT"] > sig_dt]
+        latest_bar = bdf.iloc[-1]
+        latest_px = float(latest_bar["Close"])
+        latest_bar_dt_str = str(latest_bar["Date"])
+
+        ret_today_pct = ((latest_px - disc_px) / disc_px) * 100.0
+
+        if not later_bars.empty:
+            max_later_high = float(later_bars["High"].max())
+            best_later_close = float(later_bars["Close"].max())
+            max_gain_pct = ((max_later_high - disc_px) / disc_px) * 100.0
+            hit_2pct = max_gain_pct >= 2.0
+            hit_3pct = max_gain_pct >= 3.0
+            hit_5pct = max_gain_pct >= 5.0
+            hit_52w_high = bool(
+                (max_later_high > prior_52w_high * 0.999)
+                or (latest_px >= float(bdf["High"].tail(252).max()) * 0.999 and ret_today_pct > 0)
+            )
+            later_sessions = int(len(later_bars))
+        else:
+            # Discovered on the latest trading bar itself
+            max_later_high = float(latest_bar["High"])
+            best_later_close = latest_px
+            max_gain_pct = max(0.0, ((max_later_high - disc_px) / disc_px) * 100.0)
+            hit_2pct = max_gain_pct >= 2.0
+            hit_3pct = max_gain_pct >= 3.0
+            hit_5pct = max_gain_pct >= 5.0
+            hit_52w_high = bool(max_later_high >= prior_52w_high * 0.999 and ret_today_pct >= 0)
+            later_sessions = 0
+
+        evaluated_rows.append({
+            "Source": d["Source"],
+            "Category": d["Category"],
+            "Symbol": sym,
+            "TradingView_URL": _build_tv_link(sym),
+            "Signal_Date": d["Signal_Date_Str"],
+            "Sessions_After": later_sessions,
+            "Disc_Price": round(disc_px, 2),
+            "Latest_Price": round(latest_px, 2),
+            "Latest_Bar_Date": latest_bar_dt_str,
+            "Ret_Today_Pct": round(ret_today_pct, 2),
+            "Max_Post_Gain_Pct": round(max_gain_pct, 2),
+            "Hit_2Pct": bool(hit_2pct),
+            "Hit_3Pct": bool(hit_3pct),
+            "Hit_5Pct": bool(hit_5pct),
+            "Hit_52W_High": bool(hit_52w_high),
+        })
+
+    if not evaluated_rows:
+        return {
+            "empty": True,
+            "message": "Could not match OHLCV bars for the selected window.",
+            "cache_status_msg": cache_status_msg,
+        }
+
+    detail_df = pd.DataFrame(evaluated_rows)
+
+    cat_summary_rows: list[dict] = []
+    for cat_name, grp in detail_df.groupby("Category"):
+        n_sig = int(len(grp))
+        rate_2 = float(grp["Hit_2Pct"].mean() * 100.0)
+        rate_3 = float(grp["Hit_3Pct"].mean() * 100.0)
+        rate_5 = float(grp["Hit_5Pct"].mean() * 100.0)
+        rate_52w = float(grp["Hit_52W_High"].mean() * 100.0)
+        avg_ret_today = float(grp["Ret_Today_Pct"].mean())
+        avg_max_gain = float(grp["Max_Post_Gain_Pct"].mean())
+        pos_today_rate = float((grp["Ret_Today_Pct"] > 0).mean() * 100.0)
+
+        # Composite effectiveness score (0-100) weighting >=3% hit rate, >=2% hit rate, 52W breakout, and return to today
+        eff_score = (
+            0.35 * rate_3
+            + 0.25 * rate_2
+            + 0.15 * rate_52w
+            + 0.25 * max(-20.0, min(25.0, avg_ret_today * 2.0 + 10.0))
+        )
+
+        cat_summary_rows.append({
+            "Category": cat_name,
+            "Source": str(grp["Source"].iloc[0]),
+            "Signals_N": n_sig,
+            "Hit_2Pct_Rate": round(rate_2, 1),
+            "Hit_3Pct_Rate": round(rate_3, 1),
+            "Hit_5Pct_Rate": round(rate_5, 1),
+            "Hit_52W_High_Rate": round(rate_52w, 1),
+            "Pos_Today_Rate": round(pos_today_rate, 1),
+            "Avg_Ret_Today_Pct": round(avg_ret_today, 2),
+            "Avg_Max_Gain_Pct": round(avg_max_gain, 2),
+            "Effectiveness_Score": round(max(0.0, min(100.0, eff_score)), 1),
+        })
+
+    cat_perf_df = (
+        pd.DataFrame(cat_summary_rows)
+        .sort_values(
+            by=["Effectiveness_Score", "Hit_3Pct_Rate", "Avg_Ret_Today_Pct"],
+            ascending=[False, False, False],
+        )
+        .reset_index(drop=True)
+    )
+
+    detail_df = detail_df.sort_values(
+        by=["Signal_Date", "Ret_Today_Pct"], ascending=[False, False]
+    ).reset_index(drop=True)
+
+    return {
+        "empty": False,
+        "duration_label": duration_label,
+        "window_start": cutoff_dt.strftime("%Y-%m-%d"),
+        "window_end": anchor_dt.strftime("%Y-%m-%d"),
+        "cache_status_msg": cache_status_msg,
+        "total_unique_signals": int(len(detail_df)),
+        "categories_count": int(len(cat_perf_df)),
+        "overall_3pct_rate": round(float(detail_df["Hit_3Pct"].mean() * 100.0), 1),
+        "overall_ret_today": round(float(detail_df["Ret_Today_Pct"].mean()), 2),
+        "cat_perf_df": cat_perf_df,
+        "detail_df": detail_df,
+    }
+
+
 def style_signal_columns(df: pd.DataFrame):
     def _style_row(row):
         styles = pd.Series("", index=row.index)
@@ -3395,21 +3882,21 @@ st.components.v1.html(
 (
     tab_signals,
     tab_live_stream,
-    tab_cards,
     tab_watchlist,
     tab_notes,
     tab_analytics,
     tab_velocity,
     tab_quant,
+    tab_performance,
 ) = st.tabs([
     f"Signals ({len(df_view)})",
     f"Live Stream ({len(df_live_all)})",
-    f"Cards ({len(df_view)})",
     f"Watchlist ({len(st.session_state.watchlist)})",
     f"Notes ({len(st.session_state.notes)})",
     "Analytics",
     "Velocity Model",
     f"Quant ({len(df_quant_all)})",
+    "Performance",
 ])
 
 with tab_signals:
@@ -3902,39 +4389,6 @@ with tab_live_stream:
                         key=f"close_live_inline_note_{chosen_live_note_sym}",
                     ):
                         st.session_state.editing_note_for = None
-                        st.rerun()
-
-with tab_cards:
-    if df_view.empty:
-        st.info("No cards to display for current filter selection.")
-    else:
-        for card_idx, (_, row) in enumerate(df_view.iterrows()):
-            sym = row["Symbol"]
-            is_watched = sym in st.session_state.watchlist
-            with st.container(border=True):
-                c_left, c_right = st.columns([4, 1])
-                with c_left:
-                    st.markdown(
-                        f"**{sym}** — `{row['Strategy']}` | **{row['Action']}** | "
-                        f"LTP: **₹{row['LTP']:,.2f}** | SL: **₹{row['SL']:,.2f}** ({row['Risk_Pct']:.1f}%) | "
-                        f"R²: **{row['R2']:.2f}** | RSI: **{row['RSI']:.0f}**"
-                    )
-                    st.caption(
-                        f"Date: {row['Date']} ({row['Time']}) | Dist to 52WH: {row['Dist_Pct']:.1f}% ({row['52W_Date']}) | "
-                        f"Turnover: ₹{row['Turnover']:.1f} Cr | Vol: {row['Vol']:,} vs 1W Avg: {row['1W_Vol']:,} | [TradingView Chart]({row['Chart']})"
-                    )
-                with c_right:
-                    btn_label = "★ Watching" if is_watched else "☆ Shortlist"
-                    if st.button(
-                        btn_label,
-                        key=f"card_wl_{card_idx}_{sym}_{row['Strategy']}",
-                        use_container_width=True,
-                    ):
-                        if is_watched:
-                            st.session_state.watchlist.remove(sym)
-                        else:
-                            st.session_state.watchlist.append(sym)
-                        save_watchlist_synced(st.session_state.watchlist)
                         st.rerun()
 
 with tab_watchlist:
@@ -5354,3 +5808,174 @@ with tab_quant:
                     "- **Win Chance % & Net Edge %**: Historical percentage of similar 15-year setups that hit target before stop-loss, and average net % return per trade after all charges.\n"
                     "- **Stat Proof (p)**: Statistical p-value comparing similar historical setups against random entries; values below **0.05** confirm a genuine historical edge rather than luck."
                 )
+
+with tab_performance:
+    st.markdown("### 📈 Category Effectiveness & Post-Signal Performance")
+
+    pc1, pc2, pc3 = st.columns([1.5, 2.3, 1.2])
+    with pc1:
+        selected_perf_duration = st.selectbox(
+            "Time Duration",
+            options=list(PERFORMANCE_DURATION_DAYS.keys()),
+            index=2,  # Default: "Last Month"
+            key="perf_tab_duration_combo",
+        )
+    with pc2:
+        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
+        st.caption(
+            "Evaluates unique `(Category, Symbol, Signal_Date)` discoveries across Signals, Live Stream (20DMA, MACD, etc.), Velocity Model & Quant against post-signal highs, 52W highs, and latest price."
+        )
+    with pc3:
+        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
+        refresh_perf_clicked = st.button(
+            "🔄 Refresh & Cache Bars",
+            use_container_width=True,
+            key="btn_refresh_perf_tab",
+        )
+
+    if refresh_perf_clicked:
+        _fetch_ohlcv_cache_from_sheet.clear()
+        st.session_state["perf_force_refresh_ohlcv"] = True
+        st.rerun()
+
+    force_perf_dl = bool(st.session_state.pop("perf_force_refresh_ohlcv", False))
+    vel_snaps_for_perf = load_velocity_snapshots_synced()
+
+    with st.spinner("Computing category hit rates & post-signal price trajectories..."):
+        perf_res = build_category_performance_report(
+            sig_df=df_all,
+            live_df=df_live_all,
+            vel_snapshots=vel_snaps_for_perf,
+            quant_df=df_quant_all,
+            duration_label=selected_perf_duration,
+            force_refresh_ohlcv=force_perf_dl,
+        )
+
+    if perf_res.get("empty"):
+        st.info(perf_res.get("message", "No performance data available for this duration."))
+    else:
+        cat_perf_df = perf_res["cat_perf_df"]
+        detail_df = perf_res["detail_df"]
+        best_cat_row = cat_perf_df.iloc[0]
+
+        st.caption(
+            f"**Window:** `{perf_res['window_start']}` to `{perf_res['window_end']}` ({perf_res['duration_label']}) · "
+            f"**Top Category:** `{best_cat_row['Category']}` ({best_cat_row['Hit_3Pct_Rate']:.1f}% hit ≥3% · {best_cat_row['Avg_Ret_Today_Pct']:+.2f}% avg to latest) · "
+            f"**{perf_res['cache_status_msg']}**"
+        )
+
+        pm1, pm2, pm3, pm4 = st.columns(4)
+        pm1.metric("Unique Signals Tracked", perf_res["total_unique_signals"])
+        pm2.metric("Categories Evaluated", perf_res["categories_count"])
+        pm3.metric("Overall ≥3% Hit Rate", f"{perf_res['overall_3pct_rate']:.1f}%")
+        pm4.metric("Avg Return to Latest", f"{perf_res['overall_ret_today']:+.2f}%")
+
+        # Visual Bar Chart Comparison by Category
+        st.markdown("#### 📊 Visual Category Comparison (Bar Chart)")
+        chart_metric_choice = st.selectbox(
+            "Bar Chart Metric",
+            options=[
+                "Hit_3Pct_Rate",
+                "Hit_2Pct_Rate",
+                "Hit_5Pct_Rate",
+                "Hit_52W_High_Rate",
+                "Avg_Ret_Today_Pct",
+            ],
+            format_func=lambda m: {
+                "Hit_3Pct_Rate": "Target Hit Rate ≥ +3% (%)",
+                "Hit_2Pct_Rate": "Target Hit Rate ≥ +2% (%)",
+                "Hit_5Pct_Rate": "Target Hit Rate ≥ +5% (%)",
+                "Hit_52W_High_Rate": "Post-Signal 52W High Hit Rate (%)",
+                "Avg_Ret_Today_Pct": "Average Return to Latest Close (%)",
+            }.get(m, m),
+            index=0,
+            key="perf_chart_metric_select",
+        )
+
+        chart_df = (
+            cat_perf_df[["Category", chart_metric_choice]]
+            .set_index("Category")
+            .sort_values(by=chart_metric_choice, ascending=False)
+        )
+        st.bar_chart(chart_df, height=300, use_container_width=True)
+
+        # Category Scorecard Table
+        st.markdown("#### 📋 Category Scorecard")
+        perf_cat_display = cat_perf_df.copy()
+        st.dataframe(
+            perf_cat_display,
+            column_config={
+                "Category": st.column_config.TextColumn("Category"),
+                "Source": st.column_config.TextColumn("Source"),
+                "Signals_N": st.column_config.NumberColumn("Signals (N)", format="%d"),
+                "Hit_2Pct_Rate": st.column_config.NumberColumn("Hit ≥2%", format="%.1f%%"),
+                "Hit_3Pct_Rate": st.column_config.NumberColumn("Hit ≥3%", format="%.1f%%"),
+                "Hit_5Pct_Rate": st.column_config.NumberColumn("Hit ≥5%", format="%.1f%%"),
+                "Hit_52W_High_Rate": st.column_config.NumberColumn("52W High%", format="%.1f%%"),
+                "Pos_Today_Rate": st.column_config.NumberColumn("Green Today%", format="%.1f%%"),
+                "Avg_Ret_Today_Pct": st.column_config.NumberColumn("Avg Today %", format="%+.2f%%"),
+                "Avg_Max_Gain_Pct": st.column_config.NumberColumn("Avg Peak %", format="%+.2f%%"),
+                "Effectiveness_Score": st.column_config.NumberColumn("Score", format="%.1f"),
+            },
+            hide_index=True,
+            use_container_width=True,
+            height=340,
+        )
+
+        # Drill-down table of individual signals with clickable TradingView stock links
+        st.markdown("#### 🔎 Signal-by-Signal Post-Discovery Breakdown")
+        p_cats_all = sorted(detail_df["Category"].dropna().unique().tolist())
+        selected_p_cats = st.multiselect(
+            "Filter Signals by Category",
+            options=p_cats_all,
+            default=[],
+            placeholder="All Categories",
+            key="perf_detail_cat_filter",
+        )
+        df_p_detail = detail_df.copy()
+        if selected_p_cats:
+            df_p_detail = df_p_detail[df_p_detail["Category"].isin(selected_p_cats)]
+
+        df_p_detail_show = df_p_detail.copy()
+        df_p_detail_show["Hit_2Pct"] = df_p_detail_show["Hit_2Pct"].map(lambda x: "✅ Yes" if x else "—")
+        df_p_detail_show["Hit_3Pct"] = df_p_detail_show["Hit_3Pct"].map(lambda x: "✅ Yes" if x else "—")
+        df_p_detail_show["Hit_5Pct"] = df_p_detail_show["Hit_5Pct"].map(lambda x: "✅ Yes" if x else "—")
+        df_p_detail_show["Hit_52W_High"] = df_p_detail_show["Hit_52W_High"].map(lambda x: "🏆 Yes" if x else "—")
+
+        p_cols = [
+            "Category",
+            "TradingView_URL",
+            "Signal_Date",
+            "Sessions_After",
+            "Disc_Price",
+            "Latest_Price",
+            "Ret_Today_Pct",
+            "Max_Post_Gain_Pct",
+            "Hit_2Pct",
+            "Hit_3Pct",
+            "Hit_5Pct",
+            "Hit_52W_High",
+        ]
+        st.dataframe(
+            df_p_detail_show[p_cols],
+            column_config={
+                "Category": st.column_config.TextColumn("Category"),
+                "TradingView_URL": st.column_config.LinkColumn(
+                    "Stock",
+                    display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
+                ),
+                "Signal_Date": st.column_config.TextColumn("Discovered"),
+                "Sessions_After": st.column_config.NumberColumn("Days After", format="%d"),
+                "Disc_Price": st.column_config.NumberColumn("Disc Px", format="₹%.2f"),
+                "Latest_Price": st.column_config.NumberColumn("Latest Px", format="₹%.2f"),
+                "Ret_Today_Pct": st.column_config.NumberColumn("To Latest %", format="%+.2f%%"),
+                "Max_Post_Gain_Pct": st.column_config.NumberColumn("Peak Post %", format="%+.2f%%"),
+                "Hit_2Pct": st.column_config.TextColumn("≥ +2%"),
+                "Hit_3Pct": st.column_config.TextColumn("≥ +3%"),
+                "Hit_5Pct": st.column_config.TextColumn("≥ +5%"),
+                "Hit_52W_High": st.column_config.TextColumn("52W High"),
+            },
+            hide_index=True,
+            use_container_width=True,
+            height=420,
+        )
