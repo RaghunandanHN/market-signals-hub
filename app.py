@@ -191,21 +191,35 @@ st.markdown(
         font-weight: 400;
         word-break: break-word;
       }
-      /* Standard high-visibility mouse hover highlighting across tables & data grids */
+      /* High-visibility active row hover for Glide Data Grid (st.data_editor / st.dataframe) & HTML tables */
       [data-testid="stTable"] tbody tr:hover,
       table tbody tr:hover {
-        background-color: #e0f2fe !important;
+        background-color: #dbeafe !important;
         transition: background-color 0.12s ease-in-out;
       }
       [data-testid="stDataFrame"] [role="row"]:hover,
       [data-testid="stDataEditor"] [role="row"]:hover,
-      .dvn-scroller [role="row"]:hover {
-        background-color: #e0f2fe !important;
+      .dvn-scroller [role="row"]:hover,
+      [data-testid="stDataFrame"] .glideDataEditor [role="row"]:hover,
+      [data-testid="stDataEditor"] .glideDataEditor [role="row"]:hover {
+        background-color: #dbeafe !important;
       }
       [data-testid="stDataFrame"] [role="gridcell"]:hover,
-      [data-testid="stDataEditor"] [role="gridcell"]:hover {
-        background-color: #bae6fd !important;
+      [data-testid="stDataEditor"] [role="gridcell"]:hover,
+      .dvn-scroller [role="gridcell"]:hover {
+        background-color: #bfdbfe !important;
         color: #0f172a !important;
+      }
+      #hnr-grid-row-hover-overlay {
+        position: fixed;
+        pointer-events: none;
+        z-index: 9998;
+        background-color: rgba(14, 165, 233, 0.16);
+        border-top: 1.5px solid rgba(2, 132, 199, 0.55);
+        border-bottom: 1.5px solid rgba(2, 132, 199, 0.55);
+        box-sizing: border-box;
+        display: none;
+        transition: top 0.04s linear, height 0.04s linear;
       }
     </style>
     """,
@@ -3312,6 +3326,70 @@ k2.metric("Swing Low Signals", int((df_view["Strategy"] == "Swing Low").sum()))
 k3.metric("AVWAP Bounces", int((df_view["Strategy"] == "AVWAP Bounce").sum()))
 k4.metric(
     "Liquidity Sweeps", int((df_view["Strategy"] == "Liquidity Sweep").sum())
+)
+
+
+# Inject full-row hover overlay tracker for Streamlit Glide grids & tables across all tabs
+st.components.v1.html(
+    """
+    <script>
+    (function() {
+      const parentWin = window.parent;
+      const parentDoc = parentWin.document;
+      if (!parentDoc || parentWin.__hnrRowHoverInstalled) return;
+      parentWin.__hnrRowHoverInstalled = true;
+
+      let overlay = parentDoc.getElementById("hnr-grid-row-hover-overlay");
+      if (!overlay) {
+        overlay = parentDoc.createElement("div");
+        overlay.id = "hnr-grid-row-hover-overlay";
+        parentDoc.body.appendChild(overlay);
+      }
+
+      function hideOverlay() {
+        overlay.style.display = "none";
+      }
+
+      parentDoc.addEventListener("mousemove", function(e) {
+        const target = e.target;
+        if (!target) return hideOverlay();
+
+        const gridWrap = target.closest('[data-testid="stDataFrame"], [data-testid="stDataEditor"]');
+        if (!gridWrap) return hideOverlay();
+
+        const scroller = gridWrap.querySelector(".dvn-scroller") || gridWrap;
+        const sRect = scroller.getBoundingClientRect();
+        const y = e.clientY;
+
+        // Ignore header area (roughly top 38px of scroller) and outside scroller bounds
+        if (y < sRect.top + 36 || y > sRect.bottom - 2 || e.clientX < sRect.left || e.clientX > sRect.right) {
+          return hideOverlay();
+        }
+
+        // Standard Streamlit dataframe/data_editor row height is ~35px
+        const rowH = 35;
+        const headerOffset = 38;
+        const relY = y - (sRect.top + headerOffset);
+        if (relY < 0) return hideOverlay();
+
+        const rowIdx = Math.floor(relY / rowH);
+        const rowTop = sRect.top + headerOffset + rowIdx * rowH;
+        const clampedBottom = Math.min(rowTop + rowH, sRect.bottom);
+        if (clampedBottom - rowTop < 8) return hideOverlay();
+
+        overlay.style.left = Math.max(sRect.left, 0) + "px";
+        overlay.style.width = Math.max(0, Math.min(sRect.right, parentWin.innerWidth) - Math.max(sRect.left, 0)) + "px";
+        overlay.style.top = rowTop + "px";
+        overlay.style.height = (clampedBottom - rowTop) + "px";
+        overlay.style.display = "block";
+      }, { passive: true });
+
+      parentDoc.addEventListener("mouseleave", hideOverlay, { passive: true });
+      parentWin.addEventListener("scroll", hideOverlay, { passive: true, capture: true });
+    })();
+    </script>
+    """,
+    height=0,
 )
 
 (
