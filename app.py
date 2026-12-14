@@ -11,8 +11,6 @@ import gspread
 import pandas as pd
 import streamlit as st
 
-# Optional heavy ML/market dependencies for the Velocity Model tab
-# (guarded so the other 6 tabs never break if a package is missing)
 _VELOCITY_MISSING_DEPS: list[str] = []
 try:
     import numpy as np
@@ -61,7 +59,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Tight layout CSS to minimize white space while keeping top header & title clear
 st.markdown(
     """
     <style>
@@ -116,7 +113,6 @@ st.markdown(
         padding-top: 0.25rem !important;
         padding-bottom: 0.25rem !important;
       }
-      /* Override Streamlit primary button color globally so no maroon/red appears */
       button[data-testid="stBaseButton-primary"],
       .stButton > button[kind="primary"] {
         background-color: #0284c7 !important;
@@ -129,7 +125,6 @@ st.markdown(
         border-color: #075985 !important;
         color: #ffffff !important;
       }
-      /* Compact symbol buttons inside tab panels */
       div[role="tabpanel"] div[data-testid="stVerticalBlock"] > div {
         gap: 0.22rem !important;
       }
@@ -220,6 +215,7 @@ NOTES_TAB_NAME = "Notes"
 AI_SNAPSHOTS_TAB_NAME = "AI_Snapshots"
 VELOCITY_SNAPSHOTS_TAB_NAME = "Velocity_Snapshots"
 CONFIG_TAB_NAME = "Config"
+QUANT_TAB_NAME = "Quant"
 CONFIG_HEADERS = ["Key_Name", "Key_Value", "Updated_At"]
 
 AI_SNAPSHOT_HEADERS = [
@@ -433,9 +429,6 @@ EXCLUDED_BANK_PSU_SYMBOLS = {
 }
 
 
-# -----------------------------------------------------------------------------
-# 1. PERSISTENT WATCHLIST, NOTES, AI SNAPSHOTS, VELOCITY SNAPSHOTS & CONFIG
-# -----------------------------------------------------------------------------
 def load_json_store(filepath: str, default):
     if not os.path.exists(filepath):
         return default
@@ -975,9 +968,6 @@ def persist_checkbox_group(
     return selected
 
 
-# -----------------------------------------------------------------------------
-# 2. DATA ACCESS & NORMALIZATION
-# -----------------------------------------------------------------------------
 def _clean_num(series: pd.Series, default: float = 0.0) -> pd.Series:
     cleaned = (
         series.astype(str)
@@ -1106,9 +1096,6 @@ def load_signals() -> pd.DataFrame:
     return pd.DataFrame(columns=BASE_TABLE_COLUMNS)
 
 
-# -----------------------------------------------------------------------------
-# 2A. LIVE STREAM DATA ACCESS ("Signals" TAB IN GOOGLE SHEETS)
-# -----------------------------------------------------------------------------
 def _parse_indian_cr_value(val) -> float:
     s = str(val).replace("₹", "").replace(",", "").replace("Cr", "").strip()
     if not s or s.lower() in {"nan", "none", "-"}:
@@ -1388,9 +1375,214 @@ def load_live_stream() -> tuple[pd.DataFrame, str | None]:
         return pd.DataFrame(), f"Unable to read 'Signals' tab: {exc}"
 
 
-# -----------------------------------------------------------------------------
-# 2B. DIRECT YAHOO CHART API + STRICT ANTI-HALLUCINATION GEMINI VETTING
-# -----------------------------------------------------------------------------
+def _normalize_quant_sheet(raw_df: pd.DataFrame) -> pd.DataFrame:
+    if raw_df is None or raw_df.empty:
+        return pd.DataFrame()
+
+    df = raw_df.copy()
+    df.columns = [str(c).strip() for c in df.columns]
+    df = df.dropna(how="all")
+    if df.empty:
+        return pd.DataFrame()
+
+    if "Ticker" not in df.columns:
+        for alt in ["Symbol", "Stock"]:
+            if alt in df.columns:
+                df["Ticker"] = df[alt].astype(str).str.strip()
+                break
+    if "Ticker" not in df.columns:
+        return pd.DataFrame()
+
+    df["Ticker"] = df["Ticker"].astype(str).str.strip().str.upper()
+    df = df[df["Ticker"] != ""].copy()
+
+    if "TradingView_URL" not in df.columns:
+        df["TradingView_URL"] = df["Ticker"].apply(
+            lambda s: f"https://www.tradingview.com/chart/?symbol=NSE%3A{s}"
+        )
+    else:
+        df["TradingView_URL"] = [
+            _build_tv_link(sym, raw_u)
+            for sym, raw_u in zip(df["Ticker"], df["TradingView_URL"])
+        ]
+
+    df["Stock_Link"] = df["TradingView_URL"]
+
+    for txt_col in [
+        "Run_Timestamp",
+        "Recommended_Status",
+        "Decision_Note",
+        "Sector",
+        "Industry",
+        "Sector_State",
+        "Latest_Date",
+        "High_52W_Date",
+    ]:
+        if txt_col not in df.columns:
+            df[txt_col] = ""
+        else:
+            df[txt_col] = df[txt_col].astype(str).str.strip()
+
+    if "Latest_Date" in df.columns:
+        missing_dt = df["Latest_Date"] == ""
+        if missing_dt.any() and "Run_Timestamp" in df.columns:
+            df.loc[missing_dt, "Latest_Date"] = (
+                df.loc[missing_dt, "Run_Timestamp"].str.split().str[0]
+            )
+
+    int_cols = [
+        "Diag_Rank",
+        "Sector_Rank",
+        "Qty_PerTradeCap",
+        "Qty_TotalPortCap",
+        "Sample_Size_N",
+        "Stock_Own_Matches",
+    ]
+    for col in int_cols:
+        if col not in df.columns:
+            df[col] = 0
+        else:
+            df[col] = _clean_num(df[col], default=0.0).astype(int)
+
+    float_cols = [
+        "Market_Cap_Cr",
+        "Sector_Rel_20D_Pct",
+        "Close",
+        "Ref_Entry_Rs",
+        "Stop_Loss_Rs",
+        "Target_Rs",
+        "High_52W_Rs",
+        "Dist_52W_High_Pct",
+        "NetLoss_PerTrade_Rs",
+        "TaxesAndSlip_Rs",
+        "NetLoss_TotalPort_Rs",
+        "Capital_Req_Rs",
+        "ATR14",
+        "ATR_Pct",
+        "RSI14",
+        "ADX14",
+        "Residual_Sharpe_60D",
+        "Mom_Sharpe_60D",
+        "FIP_Score",
+        "Up_Down_Vol_Ratio",
+        "Stock_Alpha_Score",
+        "Composite_Mom_Score",
+        "KNN_Win_Prob_Pct",
+        "LogReg_Prob_Pct",
+        "RF_Prob_Pct",
+        "LGBM_Prob_Pct",
+        "ML_Ensemble_Prob_Pct",
+        "ML_Applied_Weight_Pct",
+        "Combined_Win_Prob_Pct",
+        "MW_P_Value",
+        "Welch_P_Value",
+        "Binom_P_Value",
+        "P_Value",
+        "Avg_Win_Pct",
+        "Avg_Loss_Pct",
+        "Median_MFE_Pct",
+        "Median_MAE_Pct",
+        "Avg_Days_Held",
+        "Net_EV_Pct",
+        "Next_Day_Avg_Ret_Pct",
+        "Profit_Factor",
+    ]
+    for col in float_cols:
+        if col not in df.columns:
+            df[col] = 0.0
+        else:
+            df[col] = _clean_num(df[col], default=0.0)
+
+    if "Statistically_Significant" in df.columns:
+        df["Statistically_Significant"] = (
+            df["Statistically_Significant"]
+            .astype(str)
+            .str.strip()
+            .str.upper()
+            .isin({"TRUE", "1", "YES"})
+        )
+    else:
+        df["Statistically_Significant"] = False
+
+    entry_safe = df["Ref_Entry_Rs"].replace(0, pd.NA)
+    df["Risk_Pct_Calc"] = (
+        ((df["Ref_Entry_Rs"] - df["Stop_Loss_Rs"]) / entry_safe) * 100.0
+    ).fillna(0.0).round(2)
+    df["Reward_Pct_Calc"] = (
+        ((df["Target_Rs"] - df["Ref_Entry_Rs"]) / entry_safe) * 100.0
+    ).fillna(0.0).round(2)
+    risk_safe = (df["Ref_Entry_Rs"] - df["Stop_Loss_Rs"]).replace(0, pd.NA)
+    df["RR_Ratio"] = (
+        (df["Target_Rs"] - df["Ref_Entry_Rs"]) / risk_safe
+    ).fillna(0.0).round(2)
+
+    df["Verdict_Clean"] = df["Recommended_Status"].apply(
+        lambda s: "✅ BUY NEXT OPEN"
+        if "RECOMMENDED" in str(s).upper() and "NOT RECOMMENDED" not in str(s).upper()
+        else "👀 WATCHLIST"
+    )
+    df["Plain_Reason"] = df["Decision_Note"].apply(
+        lambda note: "Passed all statistical, trend & risk gates"
+        if str(note).strip() == "ALL_GATES_PASSED"
+        else str(note).strip()
+    )
+    df["Sector_Trend_Clean"] = df["Sector_State"].replace({
+        "LEADING": "Leading",
+        "WAITING_FOR_TURN": "Coiled Turn",
+        "WEAKENING": "Weakening",
+        "LAGGING": "Lagging",
+    })
+
+    return df
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _fetch_quant_df(
+    sheet_name: str, sheet_id: str, sa_file: str
+) -> pd.DataFrame | None:
+    gc = _get_gspread_client(sa_file)
+    if gc is None:
+        return None
+    sh = (
+        gc.open_by_key(sheet_id.strip())
+        if sheet_id and sheet_id.strip()
+        else gc.open(sheet_name)
+    )
+    ws = sh.worksheet(QUANT_TAB_NAME)
+    all_vals = ws.get_all_values()
+    if not all_vals or len(all_vals) < 2:
+        return pd.DataFrame()
+
+    raw_headers = [str(h or "").strip() for h in all_vals[0]]
+    seen_counts: dict[str, int] = {}
+    unique_headers: list[str] = []
+    for idx, h in enumerate(raw_headers):
+        base = h if h else f"Unnamed_{idx + 1}"
+        cnt = seen_counts.get(base, 0) + 1
+        seen_counts[base] = cnt
+        unique_headers.append(base if cnt == 1 else f"{base}_{cnt}")
+
+    max_cols = len(unique_headers)
+    padded_rows = [
+        (r + [""] * max(0, max_cols - len(r)))[:max_cols]
+        for r in all_vals[1:]
+    ]
+    raw_df = pd.DataFrame(padded_rows, columns=unique_headers)
+    return _normalize_quant_sheet(raw_df)
+
+
+def load_quant_data() -> tuple[pd.DataFrame, str | None]:
+    try:
+        q_df = _fetch_quant_df(
+            GOOGLE_SHEET_NAME, GOOGLE_SHEET_ID, SERVICE_ACCOUNT_FILE
+        )
+        if q_df is not None:
+            return q_df, None
+        return pd.DataFrame(), "Google Sheets credentials not configured."
+    except Exception as exc:
+        return pd.DataFrame(), f"Unable to read '{QUANT_TAB_NAME}' tab: {exc}"
+
+
 def _is_bank_or_psu(sym: str, sector: str = "", industry: str = "") -> bool:
     s_up = str(sym or "").upper().strip()
     if not s_up:
@@ -1464,7 +1656,6 @@ def _compute_atr_pct(
 def _fetch_nse_live_metrics_urllib(
     symbols_tuple: tuple[str, ...],
 ) -> tuple[dict[str, dict], int]:
-    """Fetch 3mo daily OHLCV directly from Yahoo Finance v8 Chart JSON endpoint using stdlib urllib."""
     metrics_map: dict[str, dict] = {}
     fetched_count = 0
     headers = {
@@ -2305,9 +2496,6 @@ def _build_four_week_ai_analytics(
     }
 
 
-# -----------------------------------------------------------------------------
-# 2D. VELOCITY MODEL ENGINE (MARKET-NEUTRAL 50/50 LR+LGBM + 6 QUALITY GATES)
-# -----------------------------------------------------------------------------
 def _vel_parse_flexible_date(date_str: str) -> pd.Timestamp | None:
     s = str(date_str or "").strip()
     if not s:
@@ -2814,22 +3002,18 @@ def run_velocity_model_pipeline(
         if float(latest["ATR_Pct"]) < float(min_atr_pct) or float(latest["Ext_EMA20_ATR"]) > float(max_ext_atr):
             continue
 
-        # Gate 1: Weekly Trend Alignment
         w_ok, w_rsi = _vel_check_weekly_alignment(df_f)
         if not w_ok:
             continue
 
-        # Daily HH/HL Structure
         hhhl = _vel_detect_hh_hl(df_f, lookback=90)
         if not hhhl["Is_HH_HL"]:
             continue
 
-        # Gate 2: Institutional Accumulation & Candle Control
         up_dn_vol, is_pp = _vel_check_accumulation(df_f)
         if up_dn_vol < float(min_updn_vol) or float(latest["Close_In_Range"]) < 0.55:
             continue
 
-        # Gate 3: Hard Pre-Ranking Quality Gates
         hurst = _vel_compute_hurst(df_f["Close"].iloc[-80:].values)
         rs_20d = float(latest["RS_20D"])
         rs_accel = float(latest["RS_Accel"])
@@ -2837,7 +3021,6 @@ def run_velocity_model_pipeline(
         if hurst < float(min_hurst) or rs_20d <= 0.0 or rs_accel <= -1.0 or bb_sqz_pct > float(max_bb_squeeze):
             continue
 
-        # Gate 4: Risk Cap & Overhead Supply / Runway Check
         ltp = float(latest["Close"])
         atr14 = float(latest["ATR14"])
         low_10d = float(df_f["Low"].iloc[-10:].min())
@@ -2850,7 +3033,6 @@ def run_velocity_model_pipeline(
         if risk_pct > float(max_risk_pct) or not ((dist_52wh >= -3.0) or ((prior_60d_high - ltp) >= (1.5 * risk_per_share))):
             continue
 
-        # Gate 5: Nifty YELLOW Regime Coupling Tightening
         corr_val = float(latest["Corr_Nifty"]) if pd.notna(latest["Corr_Nifty"]) else 0.0
         beta_val = float(latest["Beta_60D"]) if pd.notna(latest["Beta_60D"]) else 1.0
         if regime_code == "YELLOW" and (corr_val >= 0.45 or rs_20d <= 3.0):
@@ -2904,7 +3086,6 @@ def run_velocity_model_pipeline(
     z_conf = _vel_winsorized_zscore(df_res["Cat_Count"].astype(float))
     pp_bonus = np.where(df_res["Pocket_Pivot"] == "YES", 0.25, 0.0)
 
-    # Gate 6: Auto-AUC Safety Gate
     if model_metrics["val_auc"] >= VELOCITY_AUTO_AUC_THRESHOLD:
         df_res["Vel_ZScore"] = (
             0.35 * z_prob
@@ -2938,9 +3119,6 @@ def run_velocity_model_pipeline(
     }
 
 
-# -----------------------------------------------------------------------------
-# 2C. COLUMN COLOR CONVENTIONS (TURNOVER, MCAP, VOL, 1W VOL)
-# -----------------------------------------------------------------------------
 def style_signal_columns(df: pd.DataFrame):
     def _style_row(row):
         styles = pd.Series("", index=row.index)
@@ -2971,9 +3149,6 @@ def style_signal_columns(df: pd.DataFrame):
     return df.style.apply(_style_row, axis=1)
 
 
-# -----------------------------------------------------------------------------
-# 3. INITIALIZE SESSION STATE FOR WATCHLIST, NOTES & NOTE EDITOR
-# -----------------------------------------------------------------------------
 if "watchlist" not in st.session_state:
     st.session_state.watchlist = load_watchlist_synced()
 
@@ -2988,10 +3163,8 @@ if "selected_note_viewer_sym" not in st.session_state:
 
 df_all = load_signals()
 df_live_all, live_stream_err = load_live_stream()
+df_quant_all, quant_sheet_err = load_quant_data()
 
-# -----------------------------------------------------------------------------
-# 4. SIDEBAR: SIGNAL FILTERS (PERSISTED CHECKBOXES)
-# -----------------------------------------------------------------------------
 with st.sidebar:
     st.markdown("## 🔍 Signal Filters")
 
@@ -3089,9 +3262,6 @@ with st.sidebar:
         st.session_state.notes = load_notes_synced()
         st.rerun()
 
-# -----------------------------------------------------------------------------
-# 5. APPLY FILTERS
-# -----------------------------------------------------------------------------
 df_view = df_all.copy()
 
 if not df_view.empty:
@@ -3109,9 +3279,6 @@ if not df_view.empty:
     if watchlist_only:
         df_view = df_view[df_view["Symbol"].isin(st.session_state.watchlist)]
 
-# -----------------------------------------------------------------------------
-# 6. HEADER, KPI CARDS & TABS
-# -----------------------------------------------------------------------------
 st.markdown("## 📊 Market Signals Hub")
 
 ready_mask = df_view["Action"].str.contains("Ready", case=False, na=False)
@@ -3131,6 +3298,7 @@ k4.metric(
     tab_notes,
     tab_analytics,
     tab_velocity,
+    tab_quant,
 ) = st.tabs([
     f"Signals ({len(df_view)})",
     f"Live Stream ({len(df_live_all)})",
@@ -3139,6 +3307,7 @@ k4.metric(
     f"Notes ({len(st.session_state.notes)})",
     "Analytics",
     "Velocity Model",
+    f"Quant ({len(df_quant_all)})",
 ])
 
 with tab_signals:
@@ -3676,11 +3845,17 @@ with tab_watchlist:
         if not df_live_all.empty and "Symbol" in df_live_all.columns
         else []
     )
+    quant_syms_all = (
+        sorted(df_quant_all["Ticker"].dropna().unique().tolist())
+        if not df_quant_all.empty and "Ticker" in df_quant_all.columns
+        else []
+    )
     all_syms = sorted(
         list(
             dict.fromkeys(
                 (sorted(df_all["Symbol"].unique()) if not df_all.empty else [])
                 + live_syms_all
+                + quant_syms_all
             )
         )
     )
@@ -4377,7 +4552,6 @@ with tab_velocity:
         )
         vel_today_str = datetime.now().strftime("%Y-%m-%d")
 
-        # Controls Bar
         vc1, vc2, vc3, vc4, vc5 = st.columns([1.4, 0.85, 0.85, 0.9, 1.3])
         with vc1:
             selected_vel_date = st.selectbox(
@@ -4494,7 +4668,6 @@ with tab_velocity:
                     st.warning(v_msg)
                 st.rerun()
 
-        # Display Selected Snapshot
         if not vel_saved_dates or selected_vel_date == "No Saved Snapshots Yet":
             st.info(
                 "No daily Velocity Model snapshots saved yet. Click **⚡ Compute & Save** above to run the 6-Gate + Market-Neutral Ensemble on your active Google Sheet signals."
@@ -4632,7 +4805,6 @@ with tab_velocity:
                     height=440,
                 )
 
-                # Interactive Chart Verification Checklist for Top Ranked Names
                 st.markdown("#### ✅ Chart Verification Checklist (Top Ranked Names)")
                 top_syms = vdf_top["Symbol"].tolist()
                 if top_syms:
@@ -4746,3 +4918,334 @@ with tab_velocity:
                                     st.session_state.watchlist.append(chk_sym)
                                 save_watchlist_synced(st.session_state.watchlist)
                                 st.rerun()
+
+with tab_quant:
+    st.markdown("### 🎯 NSE 750 Quant Engine — Next-Day Swing Trade Plan")
+
+    if quant_sheet_err:
+        st.warning(quant_sheet_err)
+    elif df_quant_all.empty:
+        st.info("No records found in the 'Quant' tab of Market_Signals.")
+    else:
+        date_labels = (
+            df_quant_all["Latest_Date"]
+            .replace("", pd.NA)
+            .dropna()
+            .unique()
+            .tolist()
+        )
+        date_labels_sorted = sorted(date_labels, reverse=True)
+        date_combo_options = (
+            date_labels_sorted
+            if len(date_labels_sorted) <= 1
+            else ["All Dates"] + date_labels_sorted
+        )
+
+        qf1, qf2, qf3, qf4, qf5 = st.columns([1.3, 1.4, 1.5, 1.1, 0.9])
+        with qf1:
+            selected_q_date = st.selectbox(
+                "Signal Date",
+                options=date_combo_options,
+                index=0,
+                key="quant_tab_date_combo",
+            )
+        with qf2:
+            selected_q_status = st.selectbox(
+                "Trade Decision",
+                options=["All Setups", "Buy Next Open Only", "Watchlist Only"],
+                index=0,
+                key="quant_tab_status_filter",
+            )
+        with qf3:
+            q_sectors = sorted(
+                df_quant_all["Sector"].replace("", pd.NA).dropna().unique().tolist()
+            )
+            selected_q_sectors = st.multiselect(
+                "Sector",
+                options=q_sectors,
+                default=[],
+                placeholder="All Sectors",
+                key="quant_tab_sector_filter",
+            )
+        with qf4:
+            q_states = sorted(
+                df_quant_all["Sector_Trend_Clean"]
+                .replace("", pd.NA)
+                .dropna()
+                .unique()
+                .tolist()
+            )
+            selected_q_states = st.multiselect(
+                "Sector Trend",
+                options=q_states,
+                default=[],
+                placeholder="All Trends",
+                key="quant_tab_state_filter",
+            )
+        with qf5:
+            st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
+            if st.button(
+                "🔄 Sync Quant",
+                use_container_width=True,
+                key="btn_refresh_quant_tab",
+            ):
+                _fetch_quant_df.clear()
+                st.rerun()
+
+        df_q_view = df_quant_all.copy()
+        if selected_q_date != "All Dates":
+            df_q_view = df_q_view[df_q_view["Latest_Date"] == selected_q_date]
+        if selected_q_status == "Buy Next Open Only":
+            df_q_view = df_q_view[
+                df_q_view["Verdict_Clean"].str.contains("BUY NEXT OPEN", na=False)
+            ]
+        elif selected_q_status == "Watchlist Only":
+            df_q_view = df_q_view[
+                df_q_view["Verdict_Clean"].str.contains("WATCHLIST", na=False)
+            ]
+        if selected_q_sectors:
+            df_q_view = df_q_view[df_q_view["Sector"].isin(selected_q_sectors)]
+        if selected_q_states:
+            df_q_view = df_q_view[
+                df_q_view["Sector_Trend_Clean"].isin(selected_q_states)
+            ]
+
+        df_q_view = df_q_view.sort_values(
+            by=["Diag_Rank", "Net_EV_Pct"], ascending=[True, False]
+        ).reset_index(drop=True)
+
+        run_ts_display = (
+            str(df_q_view.iloc[0].get("Run_Timestamp", "")).strip()
+            if not df_q_view.empty
+            else str(df_quant_all.iloc[0].get("Run_Timestamp", "")).strip()
+        )
+        if run_ts_display:
+            st.caption(
+                f"Engine Run Timestamp: `{run_ts_display}` · 15-Day Swing Horizon (+3.0 ATR Target / -1.3 ATR Stop-Loss) · Click any **Stock** name to open its TradingView chart."
+            )
+
+        buy_q = df_q_view[
+            df_q_view["Verdict_Clean"].str.contains("BUY NEXT OPEN", na=False)
+        ]
+        avg_win_q = (
+            float(df_q_view["Combined_Win_Prob_Pct"].mean())
+            if not df_q_view.empty
+            else 0.0
+        )
+        best_ev_q = (
+            float(df_q_view["Net_EV_Pct"].max()) if not df_q_view.empty else 0.0
+        )
+
+        qm1, qm2, qm3, qm4 = st.columns(4)
+        qm1.metric("Buy Next Open Picks", int(len(buy_q)))
+        qm2.metric("Shortlisted Candidates", int(len(df_q_view)))
+        qm3.metric("Avg Historical Win Chance", f"{avg_win_q:.1f}%")
+        qm4.metric("Best Net Edge / Trade", f"{best_ev_q:+.2f}%")
+
+        if not buy_q.empty:
+            for _, b_row in buy_q.iterrows():
+                b_sym = str(b_row["Ticker"])
+                b_url = str(b_row["TradingView_URL"])
+                with st.container(border=True):
+                    bc_l, bc_r = st.columns([3.8, 1.2])
+                    with bc_l:
+                        st.markdown(
+                            f"#### 🏆 Actionable Pick: [{b_sym} ↗]({b_url}) — `{b_row['Sector']}` ({b_row['Sector_Trend_Clean']})"
+                        )
+                        st.markdown(
+                            f"**Buy Near:** ₹{b_row['Ref_Entry_Rs']:,.2f} | "
+                            f"**Stop Loss:** ₹{b_row['Stop_Loss_Rs']:,.2f} (`-{b_row['Risk_Pct_Calc']:.2f}%`) | "
+                            f"**Target:** ₹{b_row['Target_Rs']:,.2f} (`+{b_row['Reward_Pct_Calc']:.2f}%`, R:R `1:{b_row['RR_Ratio']:.2f}`)"
+                        )
+                        st.caption(
+                            f"**Position Size (₹500 Max Loss):** **{int(b_row['Qty_PerTradeCap'])} shares** "
+                            f"(Capital Needed: ₹{b_row['Capital_Req_Rs']:,.2f} · Max Net Loss incl. Taxes: ₹{b_row['NetLoss_PerTrade_Rs']:,.2f}) | "
+                            f"**Win Chance:** {b_row['Combined_Win_Prob_Pct']:.1f}% · **Net Edge:** {b_row['Net_EV_Pct']:+.2f}% · "
+                            f"**Avg Hold:** {b_row['Avg_Days_Held']:.1f} days · **52W High:** ₹{b_row['High_52W_Rs']:,.2f} ({b_row['High_52W_Date']}, {b_row['Dist_52W_High_Pct']:+.2f}%)"
+                        )
+                    with bc_r:
+                        is_q_watched = b_sym in st.session_state.watchlist
+                        if st.button(
+                            "★ In Watchlist" if is_q_watched else "☆ Shortlist Pick",
+                            key=f"quant_buy_wl_{b_sym}",
+                            type="primary" if not is_q_watched else "secondary",
+                            use_container_width=True,
+                        ):
+                            if is_q_watched:
+                                st.session_state.watchlist.remove(b_sym)
+                            else:
+                                st.session_state.watchlist.append(b_sym)
+                            save_watchlist_synced(st.session_state.watchlist)
+                            st.rerun()
+
+        if df_q_view.empty:
+            st.info("No Quant candidates match the selected filters.")
+        else:
+            q_display_df = df_q_view[
+                [
+                    "Diag_Rank",
+                    "Stock_Link",
+                    "Verdict_Clean",
+                    "Plain_Reason",
+                    "Sector",
+                    "Sector_Trend_Clean",
+                    "Ref_Entry_Rs",
+                    "Stop_Loss_Rs",
+                    "Target_Rs",
+                    "Risk_Pct_Calc",
+                    "Reward_Pct_Calc",
+                    "RR_Ratio",
+                    "Qty_PerTradeCap",
+                    "NetLoss_PerTrade_Rs",
+                    "Capital_Req_Rs",
+                    "Combined_Win_Prob_Pct",
+                    "Net_EV_Pct",
+                    "Profit_Factor",
+                    "Avg_Days_Held",
+                    "P_Value",
+                    "High_52W_Rs",
+                    "High_52W_Date",
+                    "Dist_52W_High_Pct",
+                    "Market_Cap_Cr",
+                ]
+            ].copy()
+
+            q_display_df["Watchlist"] = (
+                df_q_view["Ticker"].isin(st.session_state.watchlist).values
+            )
+
+            def _style_quant_table(df_in: pd.DataFrame):
+                def _row_styler(row):
+                    styles = pd.Series("", index=row.index)
+                    verdict_str = str(row.get("Verdict_Clean", ""))
+                    if "Verdict_Clean" in styles.index:
+                        if "BUY NEXT OPEN" in verdict_str:
+                            styles["Verdict_Clean"] = (
+                                "background-color: #dcfce7; color: #15803d; font-weight: 700;"
+                            )
+                        else:
+                            styles["Verdict_Clean"] = (
+                                "background-color: #f1f5f9; color: #334155;"
+                            )
+                    if "Net_EV_Pct" in styles.index:
+                        ev_val = float(row.get("Net_EV_Pct", 0.0))
+                        if ev_val >= 0.60:
+                            styles["Net_EV_Pct"] = (
+                                "background-color: #e0f2fe; color: #0369a1; font-weight: 600;"
+                            )
+                    return styles
+
+                return df_in.style.apply(_row_styler, axis=1)
+
+            q_disabled_cols = [
+                c for c in q_display_df.columns if c != "Watchlist"
+            ]
+
+            edited_q_df = st.data_editor(
+                _style_quant_table(q_display_df),
+                column_config={
+                    "Diag_Rank": st.column_config.NumberColumn(
+                        "Rank", format="%d"
+                    ),
+                    "Stock_Link": st.column_config.LinkColumn(
+                        "Stock",
+                        display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
+                    ),
+                    "Verdict_Clean": st.column_config.TextColumn("Verdict"),
+                    "Plain_Reason": st.column_config.TextColumn(
+                        "Why / Gate Result"
+                    ),
+                    "Sector": st.column_config.TextColumn("Sector"),
+                    "Sector_Trend_Clean": st.column_config.TextColumn(
+                        "Sector Trend"
+                    ),
+                    "Ref_Entry_Rs": st.column_config.NumberColumn(
+                        "Entry (₹)", format="₹%.2f"
+                    ),
+                    "Stop_Loss_Rs": st.column_config.NumberColumn(
+                        "Stop Loss (₹)", format="₹%.2f"
+                    ),
+                    "Target_Rs": st.column_config.NumberColumn(
+                        "Target (₹)", format="₹%.2f"
+                    ),
+                    "Risk_Pct_Calc": st.column_config.NumberColumn(
+                        "Risk %", format="%.2f%%"
+                    ),
+                    "Reward_Pct_Calc": st.column_config.NumberColumn(
+                        "Upside %", format="+%.2f%%"
+                    ),
+                    "RR_Ratio": st.column_config.NumberColumn(
+                        "R:R", format="1:%.2f"
+                    ),
+                    "Qty_PerTradeCap": st.column_config.NumberColumn(
+                        "Qty (₹500 Risk)", format="%d"
+                    ),
+                    "NetLoss_PerTrade_Rs": st.column_config.NumberColumn(
+                        "Max Loss (₹)", format="₹%.2f"
+                    ),
+                    "Capital_Req_Rs": st.column_config.NumberColumn(
+                        "Capital Needed", format="₹%,.0f"
+                    ),
+                    "Combined_Win_Prob_Pct": st.column_config.NumberColumn(
+                        "Win Chance %", format="%.1f%%"
+                    ),
+                    "Net_EV_Pct": st.column_config.NumberColumn(
+                        "Net Edge %", format="%+.2f%%"
+                    ),
+                    "Profit_Factor": st.column_config.NumberColumn(
+                        "Profit Factor", format="%.2f"
+                    ),
+                    "Avg_Days_Held": st.column_config.NumberColumn(
+                        "Avg Hold (Days)", format="%.1f"
+                    ),
+                    "P_Value": st.column_config.NumberColumn(
+                        "Stat Proof (p)", format="%.4f"
+                    ),
+                    "High_52W_Rs": st.column_config.NumberColumn(
+                        "52W High (₹)", format="₹%.2f"
+                    ),
+                    "High_52W_Date": st.column_config.TextColumn(
+                        "52W High Date"
+                    ),
+                    "Dist_52W_High_Pct": st.column_config.NumberColumn(
+                        "From 52W High", format="%+.2f%%"
+                    ),
+                    "Market_Cap_Cr": st.column_config.NumberColumn(
+                        "Market Cap", format="₹%,.0f Cr"
+                    ),
+                    "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
+                },
+                disabled=q_disabled_cols,
+                hide_index=True,
+                use_container_width=True,
+                height=560,
+                key="quant_tab_data_editor",
+            )
+
+            updated_q_wl = list(st.session_state.watchlist)
+            q_wl_changed = False
+            for _, qrow in edited_q_df.iterrows():
+                sym = _extract_symbol_from_link(qrow.get("Stock_Link", ""))
+                if not sym:
+                    continue
+                checked_wl = bool(qrow.get("Watchlist", False))
+                if checked_wl and sym not in updated_q_wl:
+                    updated_q_wl.append(sym)
+                    q_wl_changed = True
+                elif not checked_wl and sym in updated_q_wl:
+                    updated_q_wl.remove(sym)
+                    q_wl_changed = True
+
+            if q_wl_changed:
+                st.session_state.watchlist = updated_q_wl
+                save_watchlist_synced(st.session_state.watchlist)
+                st.rerun()
+
+            with st.expander("📘 Plain-English Guide to Columns"):
+                st.markdown(
+                    "- **Verdict (`✅ BUY NEXT OPEN` vs `👀 WATCHLIST`)**: Only stocks passing statistical proof (`p <= 0.05`), historical win probability (`>= 46%`), and net expected return (`>= +0.60%` after Indian CNC taxes & slippage) get `BUY NEXT OPEN`.\n"
+                    "- **Entry / Stop Loss / Target**: Reference buy price near open, protective exit price (`-1.3 ATR`), and 15-day swing profit target (`+3.0 ATR`).\n"
+                    "- **Qty (₹500 Risk) & Max Loss (₹)**: Exact integer shares you can buy so that even if Stop Loss hits, your total net loss including STT, stamp duty, exchange fees, GST, DP charges, and slippage stays at or below **₹500**.\n"
+                    "- **Win Chance % & Net Edge %**: Historical percentage of similar 15-year setups that hit target before stop-loss, and average net % return per trade after all charges.\n"
+                    "- **Stat Proof (p)**: Statistical p-value comparing similar historical setups against random entries; values below **0.05** confirm a genuine historical edge rather than luck."
+                )
