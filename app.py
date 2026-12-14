@@ -191,6 +191,22 @@ st.markdown(
         font-weight: 400;
         word-break: break-word;
       }
+      /* Standard high-visibility mouse hover highlighting across tables & data grids */
+      [data-testid="stTable"] tbody tr:hover,
+      table tbody tr:hover {
+        background-color: #e0f2fe !important;
+        transition: background-color 0.12s ease-in-out;
+      }
+      [data-testid="stDataFrame"] [role="row"]:hover,
+      [data-testid="stDataEditor"] [role="row"]:hover,
+      .dvn-scroller [role="row"]:hover {
+        background-color: #e0f2fe !important;
+      }
+      [data-testid="stDataFrame"] [role="gridcell"]:hover,
+      [data-testid="stDataEditor"] [role="gridcell"]:hover {
+        background-color: #bae6fd !important;
+        color: #0f172a !important;
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -318,15 +334,18 @@ VELOCITY_MODEL_FEATURES = [
     "Dist_52WH_Rank",
 ]
 
+REMOVED_STRATEGIES = {
+    "Liquidity Sweep",
+    "VDU Absorption Coil",
+    "VDU Pre-Breakout",
+}
+
 ALL_STRATEGIES = [
     "AVWAP Bounce",
     "EMA20 Pullback",
-    "Liquidity Sweep",
     "Swing Low",
     "VCP Contraction",
     "VDU 50-DMA Coil",
-    "VDU Absorption Coil",
-    "VDU Pre-Breakout",
 ]
 
 BASE_TABLE_COLUMNS = [
@@ -370,6 +389,7 @@ LIVE_STREAM_HIDDEN_COLUMNS = {
     "Trade_Risk_Rs",
     "Target_Gain_Rs",
     "TradingView_URL",
+    "TradingView_URL_2",
     "DMA_20",
     "DMA_200",
     "Pct_Below_20DMA",
@@ -1281,6 +1301,8 @@ def _normalize_live_stream(raw_df: pd.DataFrame) -> pd.DataFrame:
         for c in df.columns
         if c in LIVE_STREAM_HIDDEN_COLUMNS
         or c.lower() in {x.lower() for x in LIVE_STREAM_HIDDEN_COLUMNS}
+        or c.lower().startswith("tradingview_url")
+        or c.lower().startswith("tradingview")
     ]
     if drop_cols:
         df = df.drop(columns=drop_cols)
@@ -3197,9 +3219,11 @@ with st.sidebar:
         )
 
         st.markdown("### Strategy Selection")
-        available_strats = list(
-            dict.fromkeys(ALL_STRATEGIES + sorted(df_all["Strategy"].unique()))
-        )
+        available_strats = [
+            s
+            for s in dict.fromkeys(ALL_STRATEGIES + sorted(df_all["Strategy"].unique()))
+            if s not in REMOVED_STRATEGIES
+        ]
         saved_unchecked_strats = load_unchecked_prefs(
             "off_strats", "unchecked_strategies"
         )
@@ -3331,7 +3355,10 @@ with tab_signals:
             for s in raw_symbols_order
         ]
 
-        styled_table = style_signal_columns(table_df)
+        styled_table = style_signal_columns(table_df).format({
+            "Vol": lambda v: _format_indian_number_str(str(int(round(float(v or 0))))),
+            "1W_Vol": lambda v: _format_indian_number_str(str(int(round(float(v or 0))))),
+        })
         disabled_cols = [
             c for c in table_df.columns if c not in {"Watchlist", "Note"}
         ]
@@ -3361,8 +3388,8 @@ with tab_signals:
                 "MCap": st.column_config.NumberColumn(
                     "MCap", format="₹%,.0f Cr"
                 ),
-                "Vol": st.column_config.NumberColumn("Vol", format="%d"),
-                "1W_Vol": st.column_config.NumberColumn("1W Vol", format="%d"),
+                "Vol": st.column_config.TextColumn("Vol"),
+                "1W_Vol": st.column_config.TextColumn("1W Vol"),
                 "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
                 "Note": st.column_config.CheckboxColumn("Note"),
             },
@@ -3803,7 +3830,7 @@ with tab_cards:
     if df_view.empty:
         st.info("No cards to display for current filter selection.")
     else:
-        for _, row in df_view.iterrows():
+        for card_idx, (_, row) in enumerate(df_view.iterrows()):
             sym = row["Symbol"]
             is_watched = sym in st.session_state.watchlist
             with st.container(border=True):
@@ -3822,7 +3849,7 @@ with tab_cards:
                     btn_label = "★ Watching" if is_watched else "☆ Shortlist"
                     if st.button(
                         btn_label,
-                        key=f"card_wl_{sym}_{row['Strategy']}",
+                        key=f"card_wl_{card_idx}_{sym}_{row['Strategy']}",
                         use_container_width=True,
                     ):
                         if is_watched:
@@ -3874,7 +3901,7 @@ with tab_watchlist:
         )
     else:
         unique_wl_syms = list(dict.fromkeys(st.session_state.watchlist))
-        for sym in unique_wl_syms:
+        for wl_idx, sym in enumerate(unique_wl_syms):
             sig_matches = (
                 df_all[df_all["Symbol"] == sym]
                 .sort_values(by=["Date", "Time"], ascending=[False, False])
@@ -3958,7 +3985,7 @@ with tab_watchlist:
                 with c_right:
                     if st.button(
                         "★ Watching",
-                        key=f"wl_single_card_{sym}",
+                        key=f"wl_single_card_{wl_idx}_{sym}",
                         use_container_width=True,
                     ):
                         if sym in st.session_state.watchlist:
@@ -3967,7 +3994,7 @@ with tab_watchlist:
                             st.rerun()
                     if st.button(
                         "🗑️ Delete",
-                        key=f"wl_delete_card_{sym}",
+                        key=f"wl_delete_card_{wl_idx}_{sym}",
                         use_container_width=True,
                     ):
                         if sym in st.session_state.watchlist:
