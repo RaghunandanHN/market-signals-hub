@@ -5870,35 +5870,6 @@ with tab_performance:
         pm3.metric("Overall ≥3% Hit Rate", f"{perf_res['overall_3pct_rate']:.1f}%")
         pm4.metric("Avg Return to Latest", f"{perf_res['overall_ret_today']:+.2f}%")
 
-        # Visual Bar Chart Comparison by Category
-        st.markdown("#### 📊 Visual Category Comparison (Bar Chart)")
-        chart_metric_choice = st.selectbox(
-            "Bar Chart Metric",
-            options=[
-                "Hit_3Pct_Rate",
-                "Hit_2Pct_Rate",
-                "Hit_5Pct_Rate",
-                "Hit_52W_High_Rate",
-                "Avg_Ret_Today_Pct",
-            ],
-            format_func=lambda m: {
-                "Hit_3Pct_Rate": "Target Hit Rate ≥ +3% (%)",
-                "Hit_2Pct_Rate": "Target Hit Rate ≥ +2% (%)",
-                "Hit_5Pct_Rate": "Target Hit Rate ≥ +5% (%)",
-                "Hit_52W_High_Rate": "Post-Signal 52W High Hit Rate (%)",
-                "Avg_Ret_Today_Pct": "Average Return to Latest Close (%)",
-            }.get(m, m),
-            index=0,
-            key="perf_chart_metric_select",
-        )
-
-        chart_df = (
-            cat_perf_df[["Category", chart_metric_choice]]
-            .set_index("Category")
-            .sort_values(by=chart_metric_choice, ascending=False)
-        )
-        st.bar_chart(chart_df, height=300, use_container_width=True)
-
         # Category Scorecard Table
         st.markdown("#### 📋 Category Scorecard")
         perf_cat_display = cat_perf_df.copy()
