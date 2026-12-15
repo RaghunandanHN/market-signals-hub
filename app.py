@@ -976,7 +976,6 @@ def load_unchecked_prefs(param_key: str, json_key: str) -> set[str]:
     return set(disk_prefs.get(json_key, []))
 
 
-
 def _classify_signal_readiness(action_text: str) -> str:
     """
     Maps internal screener Action values into two plain-English buckets:
@@ -991,6 +990,7 @@ def _classify_signal_readiness(action_text: str) -> str:
     if "ready" in txt or "reclaim" in txt or "breakout" in txt or "retested" in txt or "buy" in txt:
         return "Ready"
     return "Wait"
+
 
 def persist_checkbox_group(
     group_kind: str, all_options: list[str], widget_prefix: str
@@ -3174,8 +3174,6 @@ def run_velocity_model_pipeline(
     }
 
 
-
-
 # -----------------------------------------------------------------------------
 # 2E. CATEGORY PERFORMANCE ENGINE + GOOGLE SHEETS OHLCV CACHE
 # -----------------------------------------------------------------------------
@@ -3245,7 +3243,6 @@ def _save_ohlcv_cache_to_sheet(cache_by_sym: dict[str, list[dict]]) -> tuple[boo
     rows_matrix: list[list] = [OHLCV_CACHE_HEADERS]
     for sym in sorted(cache_by_sym.keys()):
         bars = cache_by_sym.get(sym) or []
-        # Keep recent ~220 trading bars per symbol so the sheet stays fast & compact
         for b in bars[-220:]:
             rows_matrix.append([
                 sym,
@@ -3309,7 +3306,6 @@ def _fetch_daily_bars_for_perf(symbols: list[str], force_refresh: bool = False) 
             missing_or_stale.append(s_up)
         else:
             last_bar_dt = str(bars[-1].get("Date", ""))
-            # Refresh if latest cached bar is more than 3 calendar days behind today
             try:
                 days_lag = (
                     pd.Timestamp(today_iso) - pd.Timestamp(last_bar_dt)
@@ -3414,7 +3410,6 @@ def build_category_performance_report(
     discoveries: list[dict] = []
     all_dates: list[pd.Timestamp] = []
 
-    # 1. Signals (sheet1)
     if sig_df is not None and not sig_df.empty:
         for _, r in sig_df.iterrows():
             sym = str(r.get("Symbol", "")).strip().upper()
@@ -3432,7 +3427,6 @@ def build_category_performance_report(
                     "Disc_Price": px,
                 })
 
-    # 2. Live Stream ('Signals' tab -> 20DMA, MACD, Increasing Trend, etc.)
     if live_df is not None and not live_df.empty and "Symbol" in live_df.columns:
         for _, r in live_df.iterrows():
             sym = _extract_symbol_from_link(r.get("Symbol", "")).strip().upper()
@@ -3451,7 +3445,6 @@ def build_category_performance_report(
                     "Disc_Price": px,
                 })
 
-    # 3. Velocity Model snapshots
     if vel_snapshots:
         for r in vel_snapshots:
             sym = str(r.get("Symbol", "")).strip().upper()
@@ -3468,7 +3461,6 @@ def build_category_performance_report(
                     "Disc_Price": px,
                 })
 
-    # 4. Quant tab
     if quant_df is not None and not quant_df.empty:
         for _, r in quant_df.iterrows():
             sym = str(r.get("Ticker", "")).strip().upper()
@@ -3498,7 +3490,6 @@ def build_category_performance_report(
             "message": f"No discoveries found in '{duration_label}' ({cutoff_dt.strftime('%Y-%m-%d')} to {anchor_dt.strftime('%Y-%m-%d')}).",
         }
 
-    # Deduplicate unique discoveries per (Category, Symbol, Signal_Date)
     unique_map: dict[tuple[str, str, str], dict] = {}
     for d in win_disc:
         key = (d["Category"], d["Symbol"], d["Signal_Date_Str"])
@@ -3523,7 +3514,6 @@ def build_category_performance_report(
         if bdf is None or bdf.empty:
             continue
 
-        # Discovery price: use sheet Disc_Price if > 0, else close on/before Signal_Date
         disc_px = float(d["Disc_Price"] or 0.0)
         on_or_before = bdf[bdf["DT"] <= sig_dt]
         if disc_px <= 0:
@@ -3535,11 +3525,9 @@ def build_category_performance_report(
         if disc_px <= 0:
             continue
 
-        # Prior 52-week (~252 trading days) high up to Signal_Date
         prior_252 = on_or_before.iloc[-252:] if len(on_or_before) > 0 else bdf.iloc[:1]
         prior_52w_high = float(prior_252["High"].max()) if not prior_252.empty else disc_px
 
-        # Bars strictly AFTER Signal_Date
         later_bars = bdf[bdf["DT"] > sig_dt]
         latest_bar = bdf.iloc[-1]
         latest_px = float(latest_bar["Close"])
@@ -3549,7 +3537,6 @@ def build_category_performance_report(
 
         if not later_bars.empty:
             max_later_high = float(later_bars["High"].max())
-            best_later_close = float(later_bars["Close"].max())
             max_gain_pct = ((max_later_high - disc_px) / disc_px) * 100.0
             hit_2pct = max_gain_pct >= 2.0
             hit_3pct = max_gain_pct >= 3.0
@@ -3560,9 +3547,7 @@ def build_category_performance_report(
             )
             later_sessions = int(len(later_bars))
         else:
-            # Discovered on the latest trading bar itself
             max_later_high = float(latest_bar["High"])
-            best_later_close = latest_px
             max_gain_pct = max(0.0, ((max_later_high - disc_px) / disc_px) * 100.0)
             hit_2pct = max_gain_pct >= 2.0
             hit_3pct = max_gain_pct >= 3.0
@@ -3608,7 +3593,6 @@ def build_category_performance_report(
         avg_max_gain = float(grp["Max_Post_Gain_Pct"].mean())
         pos_today_rate = float((grp["Ret_Today_Pct"] > 0).mean() * 100.0)
 
-        # Composite effectiveness score (0-100) weighting >=3% hit rate, >=2% hit rate, 52W breakout, and return to today
         eff_score = (
             0.35 * rate_3
             + 0.25 * rate_2
@@ -3868,7 +3852,6 @@ k4.metric(
     "Liquidity Sweeps", int((df_view["Strategy"] == "Liquidity Sweep").sum())
 )
 
-
 # Inject full-row hover overlay tracker for Streamlit Glide grids & tables across all tabs
 st.components.v1.html(
     """
@@ -3901,12 +3884,10 @@ st.components.v1.html(
         const sRect = scroller.getBoundingClientRect();
         const y = e.clientY;
 
-        // Ignore header area (roughly top 38px of scroller) and outside scroller bounds
         if (y < sRect.top + 36 || y > sRect.bottom - 2 || e.clientX < sRect.left || e.clientX > sRect.right) {
           return hideOverlay();
         }
 
-        // Standard Streamlit dataframe/data_editor row height is ~35px
         const rowH = 35;
         const headerOffset = 38;
         const relY = y - (sRect.top + headerOffset);
@@ -4444,179 +4425,61 @@ with tab_live_stream:
                         st.session_state.editing_note_for = None
                         st.rerun()
 
-
-
-def _build_watchlist_category_context(
-    sym: str,
-    parts_list: list[str],
-    cat_perf_df: pd.DataFrame | None,
-    detail_df: pd.DataFrame | None,
-) -> tuple[list[str], list[str]]:
-    """
-    Matches a shortlisted stock's discovery categories/sources against the
-    historical Category Scorecard and Signal-by-Signal history from the Performance tab.
-    Returns (category_insights_lines, stock_past_hits_lines).
-    """
-    cat_lines: list[str] = []
-    past_lines: list[str] = []
-
-    if cat_perf_df is None or cat_perf_df.empty:
-        return cat_lines, past_lines
-
-    perf_lookup: dict[str, dict] = {}
-    for _, pr in cat_perf_df.iterrows():
-        c_name = str(pr.get("Category", "")).strip()
-        if c_name:
-            perf_lookup[c_name.lower()] = pr.to_dict()
-
-    matched_cats: list[str] = []
-    for label in parts_list:
-        raw_part = label.split(" (")[0].split(" — ")[0].strip()
-        candidates_to_check = [raw_part]
-        if raw_part.startswith("Live: "):
-            candidates_to_check.append(raw_part.replace("Live: ", "", 1).strip())
-        if raw_part.upper() == "QUANT":
-            candidates_to_check.append("Quant Engine")
-        if raw_part.upper() == "VELOCITY MODEL":
-            candidates_to_check.append("Velocity Model")
-
-        for cand in candidates_to_check:
-            p_info = perf_lookup.get(cand.lower())
-            if p_info and p_info["Category"] not in matched_cats:
-                matched_cats.append(p_info["Category"])
-                n_val = int(p_info.get("Signals_N", 0) or 0)
-                h2_val = float(p_info.get("Hit_2Pct_Rate", 0.0) or 0.0)
-                h3_val = float(p_info.get("Hit_3Pct_Rate", 0.0) or 0.0)
-                h52_val = float(p_info.get("Hit_52W_High_Rate", 0.0) or 0.0)
-                avg_t_val = float(p_info.get("Avg_Ret_Today_Pct", 0.0) or 0.0)
-                cat_lines.append(
-                    f"`{p_info['Category']}` (N={n_val}): ≥+2% `{h2_val:.1f}%` · ≥+3% `{h3_val:.1f}%` · 52W High `{h52_val:.1f}%` · Avg Today `{avg_t_val:+.2f}%`"
-                )
-                break
-
-    if detail_df is not None and not detail_df.empty and "Symbol" in detail_df.columns:
-        s_hist = detail_df[detail_df["Symbol"].str.upper() == sym.strip().upper()]
-        if not s_hist.empty:
-            for _, sr in s_hist.head(4).iterrows():
-                sig_d = str(sr.get("Signal_Date", "")).strip()
-                s_cat = str(sr.get("Category", "")).strip()
-                ret_t = float(sr.get("Ret_Today_Pct", 0.0) or 0.0)
-                peak_p = float(sr.get("Max_Post_Gain_Pct", 0.0) or 0.0)
-                flags = []
-                if bool(sr.get("Hit_2Pct")):
-                    flags.append("≥+2%")
-                if bool(sr.get("Hit_3Pct")):
-                    flags.append("≥+3%")
-                if bool(sr.get("Hit_52W_High")):
-                    flags.append("52W High")
-                flag_txt = ", ".join(flags) if flags else "No target hit yet"
-                past_lines.append(
-                    f"`{sig_d}` [{s_cat}]: Peak `{peak_p:+.2f}%` · Today `{ret_t:+.2f}%` ({flag_txt})"
-                )
-
-    return cat_lines, past_lines
-
-
 with tab_watchlist:
     st.markdown("### ⭐ Shortlisted Watchlist")
-    wl_perf_dur = st.selectbox(
-        "Category Performance Window",
-        options=list(PERFORMANCE_DURATION_DAYS.keys()),
-        index=2,  # Default: "Last Month"
-        key="wl_perf_window_combo",
-    )
-    wl_perf_report = build_category_performance_report(
-        sig_df=df_all,
-        live_df=df_live_all,
-        vel_snapshots=load_velocity_snapshots_synced(),
-        quant_df=df_quant_all,
-        duration_label=wl_perf_dur,
-        force_refresh_ohlcv=False,
-    )
-    wl_cat_perf_df = None if wl_perf_report.get("empty") else wl_perf_report.get("cat_perf_df")
-    wl_detail_df = None if wl_perf_report.get("empty") else wl_perf_report.get("detail_df")
-    live_syms_all = (
-        sorted(
-            {
-                _extract_symbol_from_link(s)
-                for s in df_live_all["Symbol"].dropna().tolist()
-                if _extract_symbol_from_link(s)
-            }
-        )
-        if not df_live_all.empty and "Symbol" in df_live_all.columns
-        else []
-    )
-    quant_syms_all = (
-        sorted(df_quant_all["Ticker"].dropna().unique().tolist())
-        if not df_quant_all.empty and "Ticker" in df_quant_all.columns
-        else []
-    )
-    all_syms = sorted(
-        list(
-            dict.fromkeys(
-                (sorted(df_all["Symbol"].unique()) if not df_all.empty else [])
-                + live_syms_all
-                + quant_syms_all
-            )
-        )
-    )
-    add_sym = st.selectbox(
-        "Add Symbol to Watchlist", options=[""] + all_syms, index=0
-    )
-    if st.button("Add to Watchlist") and add_sym:
-        if add_sym not in st.session_state.watchlist:
-            st.session_state.watchlist.append(add_sym)
-            save_watchlist_synced(st.session_state.watchlist)
-            st.rerun()
 
     if not st.session_state.watchlist:
         st.info(
-            "Your watchlist is empty. Shortlist symbols from Cards, check Watchlist in Signals, or add one above."
+            "Your watchlist is empty. Check Watchlist in Signals, Live Stream, or Quant to shortlist symbols."
         )
     else:
         unique_wl_syms = list(dict.fromkeys(st.session_state.watchlist))
-        for wl_idx, sym in enumerate(unique_wl_syms):
-            sig_matches = (
-                df_all[df_all["Symbol"] == sym]
-                .sort_values(by=["Date", "Time"], ascending=[False, False])
-                if not df_all.empty and "Symbol" in df_all.columns
-                else pd.DataFrame()
-            )
-            live_matches = (
-                df_live_all[
-                    df_live_all["Symbol"].apply(_extract_symbol_from_link) == sym
-                ]
-                if not df_live_all.empty and "Symbol" in df_live_all.columns
-                else pd.DataFrame()
-            )
+        wl_set = set(unique_wl_syms)
 
-            parts_list: list[str] = []
+        sig_by_sym: dict[str, pd.DataFrame] = {}
+        if not df_all.empty and "Symbol" in df_all.columns:
+            sig_wl = df_all[df_all["Symbol"].isin(wl_set)].sort_values(
+                by=["Date", "Time"], ascending=[False, False]
+            )
+            for s_key, grp in sig_wl.groupby("Symbol", sort=False):
+                sig_by_sym[str(s_key)] = grp
+
+        live_by_sym: dict[str, pd.DataFrame] = {}
+        if not df_live_all.empty and "Symbol" in df_live_all.columns:
+            live_tmp = df_live_all.copy()
+            live_tmp["_clean_sym"] = live_tmp["Symbol"].apply(
+                _extract_symbol_from_link
+            )
+            live_wl = live_tmp[live_tmp["_clean_sym"].isin(wl_set)]
+            for s_key, grp in live_wl.groupby("_clean_sym", sort=False):
+                live_by_sym[str(s_key)] = grp.drop(columns=["_clean_sym"])
+
+        for wl_idx, sym in enumerate(unique_wl_syms):
+            sig_matches = sig_by_sym.get(sym, pd.DataFrame())
+            live_matches = live_by_sym.get(sym, pd.DataFrame())
+
+            cat_counts: dict[str, int] = {}
+            total_occurrences = 0
+
             if not sig_matches.empty:
                 for _, mr in sig_matches.iterrows():
-                    s_name = str(mr.get("Strategy", "")).strip()
-                    a_name = str(mr.get("Action", "")).strip()
-                    d_name = str(mr.get("Date", "")).strip()
-                    label = f"{s_name} — {a_name}".strip(" —")
-                    if d_name:
-                        label = f"{label} ({d_name})"
-                    if label and label not in parts_list:
-                        parts_list.append(label)
+                    s_name = (
+                        str(mr.get("Strategy", "")).strip() or "Uncategorized"
+                    )
+                    cat_counts[s_name] = cat_counts.get(s_name, 0) + 1
+                    total_occurrences += 1
 
             if not live_matches.empty:
                 for _, lr in live_matches.iterrows():
-                    c_name = str(lr.get("Category", "")).strip()
-                    a_name = str(lr.get("Action", "")).strip()
-                    d_name = str(lr.get("Date", "")).strip()
-                    live_label = f"Live: {c_name}"
-                    if a_name:
-                        live_label = f"{live_label} — {a_name}"
-                    if d_name:
-                        live_label = f"{live_label} ({d_name})"
-                    if live_label not in parts_list:
-                        parts_list.append(live_label)
+                    c_name = (
+                        str(lr.get("Category", "")).strip() or "Uncategorized"
+                    )
+                    live_cat = f"Live: {c_name}"
+                    cat_counts[live_cat] = cat_counts.get(live_cat, 0) + 1
+                    total_occurrences += 1
 
             with st.container(border=True):
-                c_left, c_right = st.columns([4, 1])
+                c_left, c_right = st.columns([5.2, 0.8])
                 with c_left:
                     if not sig_matches.empty:
                         row = sig_matches.iloc[0]
@@ -4651,38 +4514,14 @@ with tab_watchlist:
                         st.markdown(f"**{sym}**")
                         st.caption(f"[TradingView Chart]({tv_url})")
 
-                    if parts_list:
-                        st.caption(
-                            f"**Included in ({len(parts_list)}):** "
-                            + " • ".join(parts_list)
+                    if cat_counts:
+                        cat_summary_str = " · ".join(
+                            f"{c_lbl} ({cnt})" for c_lbl, cnt in cat_counts.items()
                         )
-
-                    cat_perf_lines, sym_past_lines = _build_watchlist_category_context(
-                        sym=sym,
-                        parts_list=parts_list,
-                        cat_perf_df=wl_cat_perf_df,
-                        detail_df=wl_detail_df,
-                    )
-                    if cat_perf_lines:
                         st.caption(
-                            f"**Category Past Track Record ({wl_perf_dur}):** "
-                            + " | ".join(cat_perf_lines)
-                        )
-                    if sym_past_lines:
-                        st.caption(
-                            f"**{sym} Past Discovery Outcomes ({wl_perf_dur}):** "
-                            + " • ".join(sym_past_lines)
+                            f"**Included in ({total_occurrences}):** {cat_summary_str}"
                         )
                 with c_right:
-                    if st.button(
-                        "★ Watching",
-                        key=f"wl_single_card_{wl_idx}_{sym}",
-                        use_container_width=True,
-                    ):
-                        if sym in st.session_state.watchlist:
-                            st.session_state.watchlist.remove(sym)
-                            save_watchlist_synced(st.session_state.watchlist)
-                            st.rerun()
                     if st.button(
                         "🗑️ Delete",
                         key=f"wl_delete_card_{wl_idx}_{sym}",
@@ -6029,7 +5868,6 @@ with tab_performance:
         pm3.metric("Overall ≥3% Hit Rate", f"{perf_res['overall_3pct_rate']:.1f}%")
         pm4.metric("Avg Return to Latest", f"{perf_res['overall_ret_today']:+.2f}%")
 
-        # Category Scorecard Table
         st.markdown("#### 📋 Category Scorecard")
         perf_cat_display = cat_perf_df.copy()
         st.dataframe(
@@ -6052,7 +5890,6 @@ with tab_performance:
             height=340,
         )
 
-        # Drill-down table of individual signals with clickable TradingView stock links
         st.markdown("#### 🔎 Signal-by-Signal Post-Discovery Breakdown")
         p_cats_all = sorted(detail_df["Category"].dropna().unique().tolist())
         selected_p_cats = st.multiselect(
