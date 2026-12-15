@@ -976,6 +976,22 @@ def load_unchecked_prefs(param_key: str, json_key: str) -> set[str]:
     return set(disk_prefs.get(json_key, []))
 
 
+
+def _classify_signal_readiness(action_text: str) -> str:
+    """
+    Maps internal screener Action values into two plain-English buckets:
+    - 'Ready': immediately actionable setups/breakouts/reclaims
+    - 'Wait': coiling bases, pullbacks, or setups waiting for trigger/retest
+    """
+    txt = str(action_text or "").strip().lower()
+    if not txt:
+        return "Wait"
+    if "wait" in txt or "setup" in txt or "coil" in txt or "pullback" in txt:
+        return "Wait"
+    if "ready" in txt or "reclaim" in txt or "breakout" in txt or "retested" in txt or "buy" in txt:
+        return "Ready"
+    return "Wait"
+
 def persist_checkbox_group(
     group_kind: str, all_options: list[str], widget_prefix: str
 ) -> list[str]:
@@ -3704,12 +3720,48 @@ with st.sidebar:
 
         if date_period == "Latest Session" and unique_dates:
             selected_dates = [unique_dates[0]]
+            custom_date_range = None
         elif date_period == "Custom Date" and unique_dates:
-            chosen = st.selectbox("Select Date", options=unique_dates, index=0)
-            selected_dates = [chosen]
-            active_date_label = chosen
+            parsed_valid_dates = sorted(
+                {
+                    pd.to_datetime(d, errors="coerce").date()
+                    for d in unique_dates
+                    if pd.notna(pd.to_datetime(d, errors="coerce"))
+                }
+            )
+            min_d = parsed_valid_dates[0] if parsed_valid_dates else datetime.now().date()
+            max_d = parsed_valid_dates[-1] if parsed_valid_dates else datetime.now().date()
+            default_from = max(min_d, max_d - timedelta(days=7))
+            from_dt = st.date_input(
+                "From Date",
+                value=default_from,
+                min_value=min_d,
+                max_value=max_d,
+                key="sidebar_custom_from_date",
+            )
+            to_dt = st.date_input(
+                "To Date",
+                value=max_d,
+                min_value=min_d,
+                max_value=max_d,
+                key="sidebar_custom_to_date",
+            )
+            if from_dt > to_dt:
+                st.caption("⚠️ 'From Date' is after 'To Date'; using swapped bounds.")
+                start_bound, end_bound = to_dt, from_dt
+            else:
+                start_bound, end_bound = from_dt, to_dt
+            custom_date_range = (start_bound, end_bound)
+            selected_dates = [
+                d
+                for d in unique_dates
+                if pd.notna(pd.to_datetime(d, errors="coerce"))
+                and start_bound <= pd.to_datetime(d, errors="coerce").date() <= end_bound
+            ]
+            active_date_label = f"{start_bound.strftime('%Y-%m-%d')} to {end_bound.strftime('%Y-%m-%d')}"
         else:
             selected_dates = list(unique_dates)
+            custom_date_range = None
             active_date_label = "All Dates"
 
         st.caption(f"Active Date: {active_date_label}")
@@ -3745,24 +3797,22 @@ with st.sidebar:
         ]
 
         st.markdown("### Action Selection")
-        available_actions = sorted(
-            df_all["Action"].replace("", pd.NA).dropna().unique()
-        )
+        readiness_options = ["Ready", "Wait"]
         saved_unchecked_acts = load_unchecked_prefs("off_acts", "unchecked_actions")
-        for act in available_actions:
-            w_key = f"chk_act_{act}"
+        for r_opt in readiness_options:
+            w_key = f"chk_readiness_{r_opt}"
             if w_key not in st.session_state:
-                st.session_state[w_key] = act not in saved_unchecked_acts
+                st.session_state[w_key] = r_opt not in saved_unchecked_acts
             st.checkbox(
-                act,
+                r_opt,
                 key=w_key,
                 on_change=persist_checkbox_group,
-                args=("act", available_actions, "chk_act_"),
+                args=("act", readiness_options, "chk_readiness_"),
             )
-        selected_actions = [
-            a
-            for a in available_actions
-            if st.session_state.get(f"chk_act_{a}", True)
+        selected_readiness = [
+            r_opt
+            for r_opt in readiness_options
+            if st.session_state.get(f"chk_readiness_{r_opt}", True)
         ]
 
         st.markdown("### Smoothness Filter")
@@ -3778,7 +3828,7 @@ with st.sidebar:
         selected_dates = []
         watchlist_only = False
         selected_strategies = []
-        selected_actions = []
+        selected_readiness = []
         min_r2 = 0.0
 
     if st.button("🔄 Refresh Data", use_container_width=True):
@@ -3796,8 +3846,11 @@ if not df_view.empty:
         df_view = df_view[df_view["Strategy"].isin(selected_strategies)]
     else:
         df_view = df_view.iloc[0:0]
-    if selected_actions:
-        df_view = df_view[df_view["Action"].isin(selected_actions)]
+    if selected_readiness:
+        df_view["_readiness_bucket"] = df_view["Action"].apply(_classify_signal_readiness)
+        df_view = df_view[df_view["_readiness_bucket"].isin(selected_readiness)].drop(
+            columns=["_readiness_bucket"]
+        )
     else:
         df_view = df_view.iloc[0:0]
     df_view = df_view[df_view["R2"] >= min_r2]
