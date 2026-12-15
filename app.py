@@ -191,7 +191,6 @@ st.markdown(
         font-weight: 400;
         word-break: break-word;
       }
-      /* High-visibility active row hover for Glide Data Grid (st.data_editor / st.dataframe) & HTML tables */
       [data-testid="stTable"] tbody tr:hover,
       table tbody tr:hover {
         background-color: #dbeafe !important;
@@ -466,6 +465,29 @@ EXCLUDED_BANK_PSU_SYMBOLS = {
 }
 
 
+def _safe_float(val, default: float = 0.0) -> float:
+    if val is None or isinstance(val, bool):
+        return default
+    if isinstance(val, (int, float)):
+        return default if math.isnan(float(val)) else float(val)
+    s = (
+        str(val)
+        .replace("₹", "")
+        .replace(",", "")
+        .replace("%", "")
+        .replace("Cr", "")
+        .replace("x", "")
+        .strip()
+    )
+    if not s or s.lower() in {"nan", "none", "null", "na", "n/a", "-", "--"}:
+        return default
+    try:
+        num = float(s)
+        return default if math.isnan(num) else num
+    except Exception:
+        return default
+
+
 def load_json_store(filepath: str, default):
     if not os.path.exists(filepath):
         return default
@@ -686,25 +708,25 @@ def save_ai_snapshot_synced(
             "AI_Model": ai_model,
             "Is_Winner": "YES" if sym == winner_symbol else "NO",
             "Verdict": str(r.get("Verdict", "")).strip(),
-            "AI_Score": round(float(r.get("AI_Score", 0.0) or 0.0), 1),
+            "AI_Score": round(_safe_float(r.get("AI_Score", 0.0)), 1),
             "Symbol": sym,
             "Source_Tag": str(r.get("Source_Tag", "")).strip(),
             "Trend": str(r.get("Trend", "")).strip(),
             "Momentum": str(r.get("Momentum", "")).strip(),
             "Risk_Check": str(r.get("Risk_Check", "")).strip(),
-            "Live_Price": round(float(r.get("Live_Price", 0.0) or 0.0), 2),
-            "Signal_LTP": round(float(r.get("LTP", 0.0) or 0.0), 2),
-            "Stop_Loss": round(float(r.get("SL", 0.0) or 0.0), 2),
-            "SL_Risk_Pct": round(float(r.get("SL_Risk_Pct", 0.0) or 0.0), 2),
-            "Target_1_25R": round(float(r.get("Target_1_25R", 0.0) or 0.0), 2),
-            "Live_RSI_14": round(float(r.get("Latest_RSI", 0.0) or 0.0), 1),
-            "Live_RVOL_20D": round(float(r.get("Best_RVOL", 0.0) or 0.0), 2),
-            "ATR_14_Pct": round(float(r.get("ATR_14_Pct", 0.0) or 0.0), 2),
-            "Best_R2": round(float(r.get("Best_R2", 0.0) or 0.0), 2),
-            "Turnover_Cr": round(float(r.get("Turnover_Cr", 0.0) or 0.0), 1),
+            "Live_Price": round(_safe_float(r.get("Live_Price", 0.0)), 2),
+            "Signal_LTP": round(_safe_float(r.get("LTP", 0.0)), 2),
+            "Stop_Loss": round(_safe_float(r.get("SL", 0.0)), 2),
+            "SL_Risk_Pct": round(_safe_float(r.get("SL_Risk_Pct", 0.0)), 2),
+            "Target_1_25R": round(_safe_float(r.get("Target_1_25R", 0.0)), 2),
+            "Live_RSI_14": round(_safe_float(r.get("Latest_RSI", 0.0)), 1),
+            "Live_RVOL_20D": round(_safe_float(r.get("Best_RVOL", 0.0)), 2),
+            "ATR_14_Pct": round(_safe_float(r.get("ATR_14_Pct", 0.0)), 2),
+            "Best_R2": round(_safe_float(r.get("Best_R2", 0.0)), 2),
+            "Turnover_Cr": round(_safe_float(r.get("Turnover_Cr", 0.0)), 1),
             "Categories": str(r.get("Categories", "")).strip(),
-            "Events_4W": int(r.get("Events_4W", 0) or 0),
-            "Actionable_4W": int(r.get("Actionable_4W", 0) or 0),
+            "Events_4W": int(_safe_float(r.get("Events_4W", 0))),
+            "Actionable_4W": int(_safe_float(r.get("Actionable_4W", 0))),
             "Rationale": str(r.get("Rationale", "")).strip(),
         })
 
@@ -808,36 +830,36 @@ def save_velocity_snapshot_synced(
             "Snapshot_Date": snapshot_date,
             "Saved_At": now_str,
             "Lookback_Days": int(lookback_days),
-            "Model_AUC": float(model_metrics.get("val_auc", 0.0)),
-            "Model_Brier": float(model_metrics.get("val_brier", 0.0)),
-            "Base_Rate_Pct": float(model_metrics.get("base_rate_pct", 0.0)),
+            "Model_AUC": _safe_float(model_metrics.get("val_auc", 0.0)),
+            "Model_Brier": _safe_float(model_metrics.get("val_brier", 0.0)),
+            "Base_Rate_Pct": _safe_float(model_metrics.get("base_rate_pct", 0.0)),
             "Nifty_Regime": str(nifty_regime),
             "Symbol": sym,
-            "Vel_ZScore": float(r.get("Vel_ZScore", 0.0)),
-            "P_Fast_Move_Pct": float(r.get("P_Fast_Move_Pct", 0.0)),
-            "EV_R": float(r.get("EV_R", 0.0)),
-            "Hurst_60": float(r.get("Hurst_60", 0.5)),
-            "RS_20D_Pct": float(r.get("RS_20D_Pct", 0.0)),
-            "RS_Accel": float(r.get("RS_Accel", 0.0)),
-            "Vol_Z": float(r.get("Vol_Z", 0.0)),
-            "BB_Squeeze_Pct": float(r.get("BB_Squeeze_Pct", 0.0)),
-            "ATR_Pct": float(r.get("ATR_Pct", 0.0)),
-            "ADX_14": float(r.get("ADX_14", 0.0)),
-            "RSI_14": float(r.get("RSI_14", 0.0)),
-            "Ext_EMA20_ATR": float(r.get("Ext_EMA20_ATR", 0.0)),
-            "Dist_52WH_Pct": float(r.get("Dist_52WH_Pct", 0.0)),
-            "Corr_Nifty": float(r.get("Corr_Nifty", 0.0)),
-            "Beta_60D": float(r.get("Beta_60D", 0.0)),
-            "Cat_Count": int(r.get("Cat_Count", 1)),
-            "LTP": float(r.get("LTP", 0.0)),
-            "Stop_Loss": float(r.get("Stop_Loss", 0.0)),
-            "Risk_Pct": float(r.get("Risk_Pct", 0.0)),
-            "Target_1_5R": float(r.get("Target_1_5R", 0.0)),
-            "Qty_500Risk": int(r.get("Qty_500Risk", 1)),
+            "Vel_ZScore": _safe_float(r.get("Vel_ZScore", 0.0)),
+            "P_Fast_Move_Pct": _safe_float(r.get("P_Fast_Move_Pct", 0.0)),
+            "EV_R": _safe_float(r.get("EV_R", 0.0)),
+            "Hurst_60": _safe_float(r.get("Hurst_60", 0.5), 0.5),
+            "RS_20D_Pct": _safe_float(r.get("RS_20D_Pct", 0.0)),
+            "RS_Accel": _safe_float(r.get("RS_Accel", 0.0)),
+            "Vol_Z": _safe_float(r.get("Vol_Z", 0.0)),
+            "BB_Squeeze_Pct": _safe_float(r.get("BB_Squeeze_Pct", 0.0)),
+            "ATR_Pct": _safe_float(r.get("ATR_Pct", 0.0)),
+            "ADX_14": _safe_float(r.get("ADX_14", 0.0)),
+            "RSI_14": _safe_float(r.get("RSI_14", 0.0)),
+            "Ext_EMA20_ATR": _safe_float(r.get("Ext_EMA20_ATR", 0.0)),
+            "Dist_52WH_Pct": _safe_float(r.get("Dist_52WH_Pct", 0.0)),
+            "Corr_Nifty": _safe_float(r.get("Corr_Nifty", 0.0)),
+            "Beta_60D": _safe_float(r.get("Beta_60D", 0.0)),
+            "Cat_Count": int(_safe_float(r.get("Cat_Count", 1), 1.0)),
+            "LTP": _safe_float(r.get("LTP", 0.0)),
+            "Stop_Loss": _safe_float(r.get("Stop_Loss", 0.0)),
+            "Risk_Pct": _safe_float(r.get("Risk_Pct", 0.0)),
+            "Target_1_5R": _safe_float(r.get("Target_1_5R", 0.0)),
+            "Qty_500Risk": int(_safe_float(r.get("Qty_500Risk", 1), 1.0)),
             "Categories": str(r.get("Categories", "")).strip(),
             "TradingView_URL": str(r.get("TradingView_URL", "")).strip(),
-            "W_RSI": float(r.get("W_RSI", 0.0)),
-            "UpDn_Vol": float(r.get("UpDn_Vol", 0.0)),
+            "W_RSI": _safe_float(r.get("W_RSI", 0.0)),
+            "UpDn_Vol": _safe_float(r.get("UpDn_Vol", 0.0)),
             "Pocket_Pivot": str(r.get("Pocket_Pivot", "NO")).strip(),
         })
 
@@ -977,11 +999,6 @@ def load_unchecked_prefs(param_key: str, json_key: str) -> set[str]:
 
 
 def _classify_signal_readiness(action_text: str) -> str:
-    """
-    Maps internal screener Action values into two plain-English buckets:
-    - 'Ready': immediately actionable setups/breakouts/reclaims
-    - 'Wait': coiling bases, pullbacks, or setups waiting for trigger/retest
-    """
     txt = str(action_text or "").strip().lower()
     if not txt:
         return "Wait"
@@ -1832,32 +1849,58 @@ def _call_gemini_scrutiny_cached(
         )
 
     prompt = (
-        "You are a strict institutional Indian NSE swing-trading risk & setup auditor.\n"
-        f"Window analyzed: {window_start} to {window_end} (last 4 weeks).\n"
-        "CRITICAL ZERO-HALLUCINATION & ZERO-ASSUMPTION CONTRACT:\n"
-        "1. Use ONLY the exact numbers provided in the JSON candidate objects below. NEVER guess, approximate, or invent any percentage, price, indicator, news event, or fundamental fact not present in the JSON.\n"
-        "2. If you mention stop-loss risk percentage, copy the exact `exact_sl_risk_pct` value from JSON verbatim.\n"
-        "3. If `live_close` is null/missing, explicitly treat live market feed as unavailable for that ticker rather than assuming live price.\n"
-        "4. Qualification criteria for highest probability of hitting a 1:1.25+ swing target:\n"
-        "   - Must have a defined stop loss (`signal_sl` > 0 and `exact_sl_risk_pct` between 1.0% and 6.5%). If `signal_sl` == 0, verdict MUST be WATCH or REJECT (never QUALIFIED).\n"
-        "   - If live market metrics are present (`live_close` is not null): `live_close` should hold above `signal_sl` (not already stopped out) and ideally hold above `dma20` or `dma50` without overbought exhaustion (`effective_rsi` <= 75).\n"
-        "   - Favor multi-category confluence (`categories_count` >= 2), actionable setups (`actionable_4w` >= 1), trend smoothness (`best_r2` >= 0.40), and relative volume confirmation (`effective_rvol` >= 1.2).\n"
-        "Return ONLY valid JSON matching this schema:\n"
-        "{\n"
-        '  "top_winner_symbol": "SYMBOL",\n'
-        '  "evaluations": [\n'
-        "    {\n"
-        '      "symbol": "SYMBOL",\n'
-        '      "verdict": "QUALIFIED",\n'
-        '      "ai_score": 86.5,\n'
-        '      "trend_check": "PASS",\n'
-        '      "momentum_check": "PASS",\n'
-        '      "risk_check": "PASS",\n'
-        '      "rationale": "Factual 1-2 sentence rationale citing ONLY exact JSON fields"\n'
-        "    }\n"
-        "  ]\n"
-        "}\n"
-        f"Candidate JSON:\n{candidates_json}"
+        "You are a strict institutional Indian NSE swing-trading risk & setup auditor.
+"
+        f"Window analyzed: {window_start} to {window_end} (last 4 weeks).
+"
+        "CRITICAL ZERO-HALLUCINATION & ZERO-ASSUMPTION CONTRACT:
+"
+        "1. Use ONLY the exact numbers provided in the JSON candidate objects below. NEVER guess, approximate, or invent any percentage, price, indicator, news event, or fundamental fact not present in the JSON.
+"
+        "2. If you mention stop-loss risk percentage, copy the exact `exact_sl_risk_pct` value from JSON verbatim.
+"
+        "3. If `live_close` is null/missing, explicitly treat live market feed as unavailable for that ticker rather than assuming live price.
+"
+        "4. Qualification criteria for highest probability of hitting a 1:1.25+ swing target:
+"
+        "   - Must have a defined stop loss (`signal_sl` > 0 and `exact_sl_risk_pct` between 1.0% and 6.5%). If `signal_sl` == 0, verdict MUST be WATCH or REJECT (never QUALIFIED).
+"
+        "   - If live market metrics are present (`live_close` is not null): `live_close` should hold above `signal_sl` (not already stopped out) and ideally hold above `dma20` or `dma50` without overbought exhaustion (`effective_rsi` <= 75).
+"
+        "   - Favor multi-category confluence (`categories_count` >= 2), actionable setups (`actionable_4w` >= 1), trend smoothness (`best_r2` >= 0.40), and relative volume confirmation (`effective_rvol` >= 1.2).
+"
+        "Return ONLY valid JSON matching this schema:
+"
+        "{
+"
+        '  "top_winner_symbol": "SYMBOL",
+'
+        '  "evaluations": [
+'
+        "    {
+"
+        '      "symbol": "SYMBOL",
+'
+        '      "verdict": "QUALIFIED",
+'
+        '      "ai_score": 86.5,
+'
+        '      "trend_check": "PASS",
+'
+        '      "momentum_check": "PASS",
+'
+        '      "risk_check": "PASS",
+'
+        '      "rationale": "Factual 1-2 sentence rationale citing ONLY exact JSON fields"
+'
+        "    }
+"
+        "  ]
+"
+        "}
+"
+        f"Candidate JSON:
+{candidates_json}"
     )
 
     models = ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
@@ -1921,7 +1964,7 @@ def _call_gemini_scrutiny_cached(
                             "verdict": str(item.get("verdict", "WATCH"))
                             .upper()
                             .strip(),
-                            "ai_score": float(item.get("ai_score", 0.0) or 0.0),
+                            "ai_score": _safe_float(item.get("ai_score", 0.0)),
                             "trend_check": str(
                                 item.get("trend_check", "CHECK")
                             ).strip(),
@@ -2000,15 +2043,15 @@ def _build_four_week_ai_analytics(
                 "Symbol": sym,
                 "Date": str(r.get("Date", "")).strip(),
                 "Parsed_Date": dt_val,
-                "Hits": float(r.get("Hits", 1) or 1),
-                "LTP": float(r.get("LTP", 0.0) or 0.0),
-                "SL": float(r.get("SL", 0.0) or 0.0),
-                "Risk_Pct": float(r.get("Risk_Pct", 0.0) or 0.0),
-                "R2": float(r.get("R2", 0.0) or 0.0),
-                "RSI": float(r.get("RSI", 0.0) or 0.0),
-                "Turnover": float(r.get("Turnover", 0.0) or 0.0),
-                "Vol": float(r.get("Vol", 0.0) or 0.0),
-                "Vol_1W": float(r.get("1W_Vol", 0.0) or 0.0),
+                "Hits": _safe_float(r.get("Hits", 1), 1.0),
+                "LTP": _safe_float(r.get("LTP", 0.0)),
+                "SL": _safe_float(r.get("SL", 0.0)),
+                "Risk_Pct": _safe_float(r.get("Risk_Pct", 0.0)),
+                "R2": _safe_float(r.get("R2", 0.0)),
+                "RSI": _safe_float(r.get("RSI", 0.0)),
+                "Turnover": _safe_float(r.get("Turnover", 0.0)),
+                "Vol": _safe_float(r.get("Vol", 0.0)),
+                "Vol_1W": _safe_float(r.get("1W_Vol", 0.0)),
                 "RVOL": 0.0,
                 "Sector": "",
                 "Industry": "",
@@ -2030,15 +2073,31 @@ def _build_four_week_ai_analytics(
             dt_val = pd.to_datetime(r.get("Date", ""), errors="coerce")
             if pd.notna(dt_val):
                 parsed_dates.append(dt_val)
-            rsi_val = float(r.get("RSI_14", r.get("RSI", 0.0)) or 0.0)
-            vol_val = float(r.get("Volume", r.get("Vol", 0.0)) or 0.0)
-            rvol_val = float(
-                r.get("Vol_Ratio_20D", r.get("Vol_Ratio", r.get("RVOL", 0.0)))
-                or 0.0
-            )
-            ltp_val = float(
-                r.get("Close", r.get("LTP", r.get("Price", 0.0))) or 0.0
-            )
+
+            rsi_raw = r.get("RSI_14", None)
+            if rsi_raw is None or str(rsi_raw).strip() == "":
+                rsi_raw = r.get("RSI", 0.0)
+            rsi_val = _safe_float(rsi_raw, 0.0)
+
+            vol_raw = r.get("Volume", None)
+            if vol_raw is None or str(vol_raw).strip() == "":
+                vol_raw = r.get("Vol", 0.0)
+            vol_val = _safe_float(vol_raw, 0.0)
+
+            rvol_raw = None
+            for rv_col in ["Vol_Ratio_20D", "Vol_Ratio", "RVOL"]:
+                if rv_col in r.index and str(r.get(rv_col, "")).strip() != "":
+                    rvol_raw = r.get(rv_col)
+                    break
+            rvol_val = _safe_float(rvol_raw, 0.0)
+
+            ltp_raw = None
+            for px_col in ["Close", "LTP", "Price"]:
+                if px_col in r.index and str(r.get(px_col, "")).strip() != "":
+                    ltp_raw = r.get(px_col)
+                    break
+            ltp_val = _safe_float(ltp_raw, 0.0)
+
             cat_val = str(r.get("Category", "Live")).strip() or "Live"
             combined_records.append({
                 "Source": "Live Stream",
@@ -2048,13 +2107,13 @@ def _build_four_week_ai_analytics(
                 "Symbol": sym,
                 "Date": str(r.get("Date", "")).strip(),
                 "Parsed_Date": dt_val,
-                "Hits": float(r.get("Day_Hits", 1) or 1),
+                "Hits": _safe_float(r.get("Day_Hits", 1), 1.0),
                 "LTP": ltp_val,
                 "SL": 0.0,
                 "Risk_Pct": 0.0,
                 "R2": 0.0,
                 "RSI": rsi_val,
-                "Turnover": float(r.get("Turnover", 0.0) or 0.0),
+                "Turnover": _safe_float(r.get("Turnover", 0.0)),
                 "Vol": vol_val,
                 "Vol_1W": 0.0,
                 "RVOL": rvol_val,
@@ -2331,7 +2390,7 @@ def _build_four_week_ai_analytics(
     for c in top_pool:
         sym = c["Symbol"]
         lm = live_nse_map.get(sym, {})
-        live_px = float(lm.get("live_close", 0.0) or 0.0)
+        live_px = _safe_float(lm.get("live_close", 0.0))
         ref_px = live_px if live_px > 0 else c["Signal_LTP"]
         sl_px = c["Signal_SL"]
 
@@ -2343,12 +2402,12 @@ def _build_four_week_ai_analytics(
             target_1_25r = 0.0
 
         eff_rsi = (
-            float(lm["live_rsi14"])
+            _safe_float(lm["live_rsi14"])
             if lm.get("live_rsi14") is not None
             else c["Sheet_RSI"]
         )
         eff_rvol = (
-            float(lm["live_rvol20"])
+            _safe_float(lm["live_rvol20"])
             if lm.get("live_rvol20")
             else (
                 c["Sheet_RVOL"]
@@ -2356,7 +2415,7 @@ def _build_four_week_ai_analytics(
                 else c["Vol_Ratio_1W"]
             )
         )
-        atr_pct = float(lm.get("atr14_pct", 0.0) or 0.0)
+        atr_pct = _safe_float(lm.get("atr14_pct", 0.0))
 
         enriched_candidates.append({
             "symbol": sym,
@@ -2403,7 +2462,7 @@ def _build_four_week_ai_analytics(
     for item in enriched_candidates:
         sym = item["symbol"]
         ai_info = ai_eval_map.get(sym)
-        live_px = float(item["live_close"] or 0.0)
+        live_px = _safe_float(item["live_close"] or 0.0)
         ref_px = live_px if live_px > 0 else item["signal_ltp"]
         sl_px = item["signal_sl"]
         sl_risk_pct = item["exact_sl_risk_pct"]
@@ -2491,7 +2550,7 @@ def _build_four_week_ai_analytics(
             "Target_1_25R": item["target_1_25r"],
             "Latest_RSI": item["effective_rsi"],
             "Best_RVOL": item["effective_rvol"],
-            "ATR_14_Pct": float(item["atr14_pct"] or 0.0),
+            "ATR_14_Pct": _safe_float(item["atr14_pct"] or 0.0),
             "Best_R2": item["best_r2"],
             "Categories_Count": item["categories_count"],
             "Categories": item["categories"],
@@ -2892,9 +2951,9 @@ def _vel_train_or_load_ensemble(panel_df: pd.DataFrame) -> dict:
                     "lr_clf": b.get("lr_clf"),
                     "scaler": b.get("scaler"),
                     "metrics": {
-                        "val_auc": round(float(bm.get("lgb_auc", bm.get("test_auc", 0.5546))), 4),
-                        "val_brier": round(float(bm.get("lgb_brier", 0.2206)), 4),
-                        "base_rate_pct": round(float(bm.get("base_rate_pct", 33.25)), 2),
+                        "val_auc": round(_safe_float(bm.get("lgb_auc", bm.get("test_auc", 0.5546)), 0.5546), 4),
+                        "val_brier": round(_safe_float(bm.get("lgb_brier", 0.2206), 0.2206), 4),
+                        "base_rate_pct": round(_safe_float(bm.get("base_rate_pct", 33.25), 33.25), 2),
                     },
                 }
         except Exception:
@@ -3174,9 +3233,6 @@ def run_velocity_model_pipeline(
     }
 
 
-# -----------------------------------------------------------------------------
-# 2E. CATEGORY PERFORMANCE ENGINE + GOOGLE SHEETS OHLCV CACHE
-# -----------------------------------------------------------------------------
 PERFORMANCE_DURATION_DAYS = {
     "Last Week": 7,
     "Last 2 Weeks": 14,
@@ -3220,11 +3276,11 @@ def _fetch_ohlcv_cache_from_sheet(
             try:
                 bar = {
                     "Date": dt_s[:10],
-                    "Open": float(rec.get("Open", 0.0) or 0.0),
-                    "High": float(rec.get("High", 0.0) or 0.0),
-                    "Low": float(rec.get("Low", 0.0) or 0.0),
-                    "Close": float(rec.get("Close", 0.0) or 0.0),
-                    "Volume": float(rec.get("Volume", 0.0) or 0.0),
+                    "Open": _safe_float(rec.get("Open", 0.0)),
+                    "High": _safe_float(rec.get("High", 0.0)),
+                    "Low": _safe_float(rec.get("Low", 0.0)),
+                    "Close": _safe_float(rec.get("Close", 0.0)),
+                    "Volume": _safe_float(rec.get("Volume", 0.0)),
                 }
                 if bar["Close"] > 0:
                     cache_by_sym.setdefault(sym, []).append(bar)
@@ -3415,7 +3471,7 @@ def build_category_performance_report(
             sym = str(r.get("Symbol", "")).strip().upper()
             cat = str(r.get("Strategy", "")).strip() or "Uncategorized"
             dt = _vel_parse_flexible_date(r.get("Date", ""))
-            px = float(r.get("LTP", 0.0) or 0.0)
+            px = _safe_float(r.get("LTP", 0.0))
             if sym and dt is not None:
                 all_dates.append(dt)
                 discoveries.append({
@@ -3433,7 +3489,12 @@ def build_category_performance_report(
             raw_cat = str(r.get("Category", "")).strip() or "Live"
             cat = f"Live: {raw_cat}"
             dt = _vel_parse_flexible_date(r.get("Date", ""))
-            px = float(r.get("Close", r.get("LTP", r.get("Price", 0.0))) or 0.0)
+            px_raw = None
+            for px_col in ["Close", "LTP", "Price"]:
+                if px_col in r.index and str(r.get(px_col, "")).strip() != "":
+                    px_raw = r.get(px_col)
+                    break
+            px = _safe_float(px_raw, 0.0)
             if sym and dt is not None:
                 all_dates.append(dt)
                 discoveries.append({
@@ -3449,7 +3510,7 @@ def build_category_performance_report(
         for r in vel_snapshots:
             sym = str(r.get("Symbol", "")).strip().upper()
             dt = _vel_parse_flexible_date(r.get("Snapshot_Date", ""))
-            px = float(r.get("LTP", 0.0) or 0.0)
+            px = _safe_float(r.get("LTP", 0.0))
             if sym and dt is not None:
                 all_dates.append(dt)
                 discoveries.append({
@@ -3465,7 +3526,12 @@ def build_category_performance_report(
         for _, r in quant_df.iterrows():
             sym = str(r.get("Ticker", "")).strip().upper()
             dt = _vel_parse_flexible_date(r.get("Latest_Date", ""))
-            px = float(r.get("Ref_Entry_Rs", r.get("Close", 0.0)) or 0.0)
+            px_raw = None
+            for px_col in ["Ref_Entry_Rs", "Close"]:
+                if px_col in r.index and str(r.get(px_col, "")).strip() != "":
+                    px_raw = r.get(px_col)
+                    break
+            px = _safe_float(px_raw, 0.0)
             if sym and dt is not None:
                 all_dates.append(dt)
                 discoveries.append({
@@ -3514,7 +3580,7 @@ def build_category_performance_report(
         if bdf is None or bdf.empty:
             continue
 
-        disc_px = float(d["Disc_Price"] or 0.0)
+        disc_px = _safe_float(d["Disc_Price"], 0.0)
         on_or_before = bdf[bdf["DT"] <= sig_dt]
         if disc_px <= 0:
             if not on_or_before.empty:
@@ -3646,19 +3712,19 @@ def style_signal_columns(df: pd.DataFrame):
     def _style_row(row):
         styles = pd.Series("", index=row.index)
 
-        turnover_val = float(row.get("Turnover", 0.0))
+        turnover_val = _safe_float(row.get("Turnover", 0.0))
         if "Turnover" in styles.index and turnover_val >= 400.0:
             styles["Turnover"] = "background-color: #e0f2fe; color: #0f172a;"
 
-        mcap_val = float(row.get("MCap", 0.0))
+        mcap_val = _safe_float(row.get("MCap", 0.0))
         if "MCap" in styles.index:
             if mcap_val >= 100000.0:
                 styles["MCap"] = "background-color: #e0e7ff; color: #1e293b;"
             else:
                 styles["MCap"] = "background-color: #dcfce7; color: #15803d;"
 
-        vol_val = float(row.get("Vol", 0.0))
-        w1_vol_val = float(row.get("1W_Vol", 0.0))
+        vol_val = _safe_float(row.get("Vol", 0.0))
+        w1_vol_val = _safe_float(row.get("1W_Vol", 0.0))
         if "Vol" in styles.index and vol_val >= 5000000.0:
             styles["Vol"] = "background-color: #eff6ff; color: #0f172a;"
         if "1W_Vol" in styles.index and (
@@ -3680,6 +3746,9 @@ if "notes" not in st.session_state:
 
 if "editing_note_for" not in st.session_state:
     st.session_state.editing_note_for = None
+
+if "wl_editing_note_for" not in st.session_state:
+    st.session_state.wl_editing_note_for = None
 
 if "selected_note_viewer_sym" not in st.session_state:
     st.session_state.selected_note_viewer_sym = None
@@ -3843,15 +3912,6 @@ if not df_view.empty:
 
 st.markdown("## 📊 Market Signals Hub")
 
-ready_mask = df_view["Action"].str.contains("Ready", case=False, na=False)
-k1, k2, k3, k4 = st.columns(4)
-k1.metric("Active Ready Setups", int(ready_mask.sum()))
-k2.metric("Swing Low Signals", int((df_view["Strategy"] == "Swing Low").sum()))
-k3.metric("AVWAP Bounces", int((df_view["Strategy"] == "AVWAP Bounce").sum()))
-k4.metric(
-    "Liquidity Sweeps", int((df_view["Strategy"] == "Liquidity Sweep").sum())
-)
-
 # Inject full-row hover overlay tracker for Streamlit Glide grids & tables across all tabs
 st.components.v1.html(
     """
@@ -3913,6 +3973,55 @@ st.components.v1.html(
     height=0,
 )
 
+# Preserve active tab across in-tab button reruns (such as Delete / Add Note in Watchlist)
+st.components.v1.html(
+    """
+    <script>
+    (function() {
+      const parentWin = window.parent;
+      const parentDoc = parentWin.document;
+      if (!parentDoc) return;
+
+      function bindTabs() {
+        const tabs = parentDoc.querySelectorAll('button[role="tab"]');
+        if (!tabs || !tabs.length) return;
+
+        tabs.forEach((btn, idx) => {
+          if (!btn.__hnrTabBound) {
+            btn.__hnrTabBound = true;
+            btn.addEventListener("click", () => {
+              try {
+                parentWin.sessionStorage.setItem("hnr_active_tab_idx", String(idx));
+              } catch (e) {}
+            }, { passive: true });
+          }
+        });
+
+        let savedIdx = null;
+        try {
+          savedIdx = parentWin.sessionStorage.getItem("hnr_active_tab_idx");
+        } catch (e) {}
+
+        if (savedIdx !== null) {
+          const targetIdx = parseInt(savedIdx, 10);
+          if (!isNaN(targetIdx) && targetIdx >= 0 && targetIdx < tabs.length) {
+            const targetBtn = tabs[targetIdx];
+            if (targetBtn && targetBtn.getAttribute("aria-selected") !== "true") {
+              targetBtn.click();
+            }
+          }
+        }
+      }
+
+      bindTabs();
+      setTimeout(bindTabs, 120);
+      setTimeout(bindTabs, 400);
+    })();
+    </script>
+    """,
+    height=0,
+)
+
 (
     tab_signals,
     tab_live_stream,
@@ -3955,8 +4064,8 @@ with tab_signals:
         ]
 
         styled_table = style_signal_columns(table_df).format({
-            "Vol": lambda v: _format_indian_number_str(str(int(round(float(v or 0))))),
-            "1W_Vol": lambda v: _format_indian_number_str(str(int(round(float(v or 0))))),
+            "Vol": lambda v: _format_indian_number_str(str(int(round(_safe_float(v, 0.0))))),
+            "1W_Vol": lambda v: _format_indian_number_str(str(int(round(_safe_float(v, 0.0))))),
         })
         disabled_cols = [
             c for c in table_df.columns if c not in {"Watchlist", "Note"}
@@ -4478,8 +4587,10 @@ with tab_watchlist:
                     cat_counts[live_cat] = cat_counts.get(live_cat, 0) + 1
                     total_occurrences += 1
 
+            has_existing_note = bool(str(st.session_state.notes.get(sym, "")).strip())
+
             with st.container(border=True):
-                c_left, c_right = st.columns([5.2, 0.8])
+                c_left, c_right = st.columns([4.4, 1.6])
                 with c_left:
                     if not sig_matches.empty:
                         row = sig_matches.iloc[0]
@@ -4521,16 +4632,76 @@ with tab_watchlist:
                         st.caption(
                             f"**Included in ({total_occurrences}):** {cat_summary_str}"
                         )
+
+                    if has_existing_note and st.session_state.wl_editing_note_for != sym:
+                        first_line = str(st.session_state.notes.get(sym, "")).splitlines()[0]
+                        st.caption(f"📝 **Note:** {first_line[:110]}")
+
                 with c_right:
-                    if st.button(
-                        "🗑️ Delete",
-                        key=f"wl_delete_card_{wl_idx}_{sym}",
+                    b_note_col, b_del_col = st.columns(2, gap="small")
+                    with b_note_col:
+                        note_btn_label = "📝 Edit Note" if has_existing_note else "📝 Add Note"
+                        if st.button(
+                            note_btn_label,
+                            key=f"wl_add_note_{wl_idx}_{sym}",
+                            use_container_width=True,
+                        ):
+                            st.session_state.wl_editing_note_for = (
+                                None if st.session_state.wl_editing_note_for == sym else sym
+                            )
+                    with b_del_col:
+                        if st.button(
+                            "🗑️ Delete",
+                            key=f"wl_delete_card_{wl_idx}_{sym}",
+                            use_container_width=True,
+                        ):
+                            if sym in st.session_state.watchlist:
+                                st.session_state.watchlist.remove(sym)
+                                save_watchlist_synced(st.session_state.watchlist)
+                                if st.session_state.wl_editing_note_for == sym:
+                                    st.session_state.wl_editing_note_for = None
+                                st.rerun()
+
+                if st.session_state.wl_editing_note_for == sym:
+                    existing_txt = st.session_state.notes.get(sym, "")
+                    wl_note_draft = st.text_area(
+                        f"Note for {sym}",
+                        value=existing_txt,
+                        height=140,
+                        placeholder="Enter trade plan, entry trigger, SL, target, or thesis...",
+                        label_visibility="collapsed",
+                        key=f"wl_note_textarea_{wl_idx}_{sym}",
+                    )
+                    n_save, n_clear, n_cancel = st.columns([1, 1, 1])
+                    if n_save.button(
+                        "Save Note",
+                        type="primary",
+                        key=f"wl_save_note_{wl_idx}_{sym}",
                         use_container_width=True,
                     ):
-                        if sym in st.session_state.watchlist:
-                            st.session_state.watchlist.remove(sym)
-                            save_watchlist_synced(st.session_state.watchlist)
-                            st.rerun()
+                        if wl_note_draft.strip():
+                            st.session_state.notes[sym] = wl_note_draft.strip()
+                        else:
+                            st.session_state.notes.pop(sym, None)
+                        save_notes_synced(st.session_state.notes)
+                        st.session_state.wl_editing_note_for = None
+                        st.rerun()
+                    if n_clear.button(
+                        "Clear Note",
+                        key=f"wl_clear_note_{wl_idx}_{sym}",
+                        use_container_width=True,
+                    ):
+                        st.session_state.notes.pop(sym, None)
+                        save_notes_synced(st.session_state.notes)
+                        st.session_state.wl_editing_note_for = None
+                        st.rerun()
+                    if n_cancel.button(
+                        "Close",
+                        key=f"wl_close_note_{wl_idx}_{sym}",
+                        use_container_width=True,
+                    ):
+                        st.session_state.wl_editing_note_for = None
+                        st.rerun()
 
 with tab_notes:
     st.markdown("### 📝 Saved Signal Notes")
@@ -5444,7 +5615,8 @@ with tab_velocity:
                                 use_container_width=True,
                                 key=f"{k_pref}_save_note",
                             ):
-                                note_payload = "\n".join([
+                                note_payload = "
+".join([
                                     f"DATE: {selected_vel_date}",
                                     f"SOURCE: Velocity Model 6-Gate Ensemble (Vel Z {sel_row['Vel_ZScore']:.2f} | P_Top30 {sel_row['P_Fast_Move_Pct']:.1f}% | Hurst {sel_row['Hurst_60']:.2f})",
                                     f"CHECKLIST: {gates_passed}/6 — {verdict_txt}",
@@ -5685,7 +5857,7 @@ with tab_quant:
                                 "background-color: #f1f5f9; color: #334155;"
                             )
                     if "Net_EV_Pct" in styles.index:
-                        ev_val = float(row.get("Net_EV_Pct", 0.0))
+                        ev_val = _safe_float(row.get("Net_EV_Pct", 0.0))
                         if ev_val >= 0.60:
                             styles["Net_EV_Pct"] = (
                                 "background-color: #e0f2fe; color: #0369a1; font-weight: 600;"
@@ -5800,10 +5972,14 @@ with tab_quant:
 
             with st.expander("📘 Plain-English Guide to Columns"):
                 st.markdown(
-                    "- **Verdict (`✅ BUY NEXT OPEN` vs `👀 WATCHLIST`)**: Only stocks passing statistical proof (`p <= 0.05`), historical win probability (`>= 46%`), and net expected return (`>= +0.60%` after Indian CNC taxes & slippage) get `BUY NEXT OPEN`.\n"
-                    "- **Entry / Stop Loss / Target**: Reference buy price near open, protective exit price (`-1.3 ATR`), and 15-day swing profit target (`+3.0 ATR`).\n"
-                    "- **Qty (₹500 Risk) & Max Loss (₹)**: Exact integer shares you can buy so that even if Stop Loss hits, your total net loss including STT, stamp duty, exchange fees, GST, DP charges, and slippage stays at or below **₹500**.\n"
-                    "- **Win Chance % & Net Edge %**: Historical percentage of similar 15-year setups that hit target before stop-loss, and average net % return per trade after all charges.\n"
+                    "- **Verdict (`✅ BUY NEXT OPEN` vs `👀 WATCHLIST`)**: Only stocks passing statistical proof (`p <= 0.05`), historical win probability (`>= 46%`), and net expected return (`>= +0.60%` after Indian CNC taxes & slippage) get `BUY NEXT OPEN`.
+"
+                    "- **Entry / Stop Loss / Target**: Reference buy price near open, protective exit price (`-1.3 ATR`), and 15-day swing profit target (`+3.0 ATR`).
+"
+                    "- **Qty (₹500 Risk) & Max Loss (₹)**: Exact integer shares you can buy so that even if Stop Loss hits, your total net loss including STT, stamp duty, exchange fees, GST, DP charges, and slippage stays at or below **₹500**.
+"
+                    "- **Win Chance % & Net Edge %**: Historical percentage of similar 15-year setups that hit target before stop-loss, and average net % return per trade after all charges.
+"
                     "- **Stat Proof (p)**: Statistical p-value comparing similar historical setups against random entries; values below **0.05** confirm a genuine historical edge rather than luck."
                 )
 
