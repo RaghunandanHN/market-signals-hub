@@ -1223,109 +1223,6 @@ def _format_note_value_indian(val_str: str) -> str:
     return trimmed
 
 
-
-INDUSTRY_TO_SECTOR = {
-    "Drug Manufacturers - Specialty & Generic": "Healthcare",
-    "Drug Manufacturers - General": "Healthcare",
-    "Biotechnology": "Healthcare",
-    "Medical Devices": "Healthcare",
-    "Diagnostics & Research": "Healthcare",
-    "Banks - Regional": "Financial Services",
-    "Banks - Diversified": "Financial Services",
-    "Credit Services": "Financial Services",
-    "Capital Markets": "Financial Services",
-    "Insurance - Life": "Financial Services",
-    "Insurance - Property & Casualty": "Financial Services",
-    "Auto Parts": "Consumer Cyclical",
-    "Auto Manufacturers": "Consumer Cyclical",
-    "Specialty Retail": "Consumer Cyclical",
-    "Apparel Manufacturing": "Consumer Cyclical",
-    "Footwear & Accessories": "Consumer Cyclical",
-    "Resorts & Casinos": "Consumer Cyclical",
-    "Restaurants": "Consumer Cyclical",
-    "Metal Fabrication": "Basic Materials",
-    "Steel": "Basic Materials",
-    "Aluminum": "Basic Materials",
-    "Specialty Chemicals": "Basic Materials",
-    "Chemicals": "Basic Materials",
-    "Oil & Gas Refining & Marketing": "Energy",
-    "Oil & Gas Integrated": "Energy",
-    "Oil & Gas E&P": "Energy",
-    "Utilities - Regulated Electric": "Utilities",
-    "Utilities - Independent Power Producers": "Utilities",
-    "Software - Application": "Technology",
-    "Software - Infrastructure": "Technology",
-    "Information Technology Services": "Technology",
-    "Semiconductors": "Technology",
-    "Aerospace & Defense": "Industrials",
-    "Engineering & Construction": "Industrials",
-    "Electrical Equipment & Parts": "Industrials",
-    "Industrial Distribution": "Industrials",
-    "Railroads": "Industrials",
-    "Packaged Foods": "Consumer Defensive",
-    "Household & Personal Products": "Consumer Defensive",
-    "Beverages - Non-Alcoholic": "Consumer Defensive",
-    "Tobacco": "Consumer Defensive",
-    "Real Estate Services": "Real Estate",
-    "Telecom Services": "Communication Services",
-}
-
-
-def _infer_sector_from_industry(industry_val: str) -> str:
-    ind = str(industry_val or "").strip()
-    if not ind or ind.upper() in {"N/A", "NA", "NONE", "NAN", "-"}:
-        return "N/A"
-    if ind in INDUSTRY_TO_SECTOR:
-        return INDUSTRY_TO_SECTOR[ind]
-    ind_l = ind.lower()
-    for k, v in INDUSTRY_TO_SECTOR.items():
-        if k.lower() in ind_l or ind_l in k.lower():
-            return v
-    if any(w in ind_l for w in ["pharma", "drug", "health", "hospital", "biotech", "medical"]):
-        return "Healthcare"
-    if any(w in ind_l for w in ["bank", "credit", "finance", "finserv", "insurance", "capital", "nbfc", "wealth"]):
-        return "Financial Services"
-    if any(w in ind_l for w in ["auto", "vehicle", "tyre", "tire", "retail", "apparel", "hotel", "travel", "consumer cycl"]):
-        return "Consumer Cyclical"
-    if any(w in ind_l for w in ["steel", "metal", "aluminum", "aluminium", "copper", "zinc", "chemical", "mining", "material"]):
-        return "Basic Materials"
-    if any(w in ind_l for w in ["oil", "gas", "petro", "refin", "energy", "fuel"]):
-        return "Energy"
-    if any(w in ind_l for w in ["power", "electric", "utility", "utilities", "grid"]):
-        return "Utilities"
-    if any(w in ind_l for w in ["software", "it ", "tech", "infotech", "cyber", "semiconductor", "digital"]):
-        return "Technology"
-    if any(w in ind_l for w in ["defense", "defence", "engineering", "construction", "infra", "industrial", "machinery", "cap goods", "capital goods", "logistic", "transport"]):
-        return "Industrials"
-    if any(w in ind_l for w in ["food", "fmcg", "beverage", "agro", "agri", "dairy", "sugar"]):
-        return "Consumer Defensive"
-    if any(w in ind_l for w in ["realty", "real estate", "housing", "property"]):
-        return "Real Estate"
-    if any(w in ind_l for w in ["telecom", "media", "broadcast", "entertainment"]):
-        return "Communication Services"
-    return ind
-
-
-def format_indian_number(value, decimals: int = 0, prefix: str = "", suffix: str = "") -> str:
-    """Formats numeric values in Indian numbering system (xx,xx,xx,xxx)."""
-    if value is None or (isinstance(value, float) and (math.isnan(value) or math.isinf(value))):
-        return "N/A"
-    try:
-        num = float(value)
-    except Exception:
-        return str(value)
-    sign = "-" if num < 0 else ""
-    abs_num = abs(num)
-    if decimals > 0:
-        fixed = f"{abs_num:.{decimals}f}"
-        int_part, dec_part = fixed.split(".")
-        dec_str = f".{dec_part}"
-    else:
-        int_part = f"{round(abs_num):d}"
-        dec_str = ""
-    return f"{sign}{prefix}{_format_indian_number_str(int_part)}{dec_str}{suffix}"
-
-
 def _parse_note_kv_rows(note_text: str) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
     for raw_line in str(note_text or "").splitlines():
@@ -1482,82 +1379,6 @@ def _normalize_live_stream(raw_df: pd.DataFrame) -> pd.DataFrame:
         non_empty_count = (df[col].astype(str).str.strip() != "").sum()
         if non_empty_count > 0 and numeric_vals.notna().sum() >= 0.7 * non_empty_count:
             df[col] = numeric_vals.fillna(0.0)
-
-    # Normalize common typos / aliases for Volume Ratio, RSI_14, Sector, and Industry
-    typo_aliases = {
-        "Vol_tatio_20D": "Vol_Ratio_20D",
-        "vol_tatio_20d": "Vol_Ratio_20D",
-        "Vol_ratio_20D": "Vol_Ratio_20D",
-        "vol_ratio_20d": "Vol_Ratio_20D",
-        "Vol_Ratio": "Vol_Ratio_20D",
-        "RVOL": "Vol_Ratio_20D",
-        "rsi_14": "RSI_14",
-        "RSI": "RSI_14",
-        "sector": "Sector",
-        "industry": "Industry",
-    }
-    for src_col, dst_col in typo_aliases.items():
-        if src_col in df.columns and src_col != dst_col:
-            if dst_col not in df.columns:
-                df[dst_col] = df[src_col]
-            else:
-                # Prefer non-zero / non-N/A values from alias if destination is zero or N/A
-                if dst_col in {"Sector", "Industry"}:
-                    mask_empty = df[dst_col].astype(str).str.strip().isin(["", "N/A", "None", "nan", "-"])
-                    df.loc[mask_empty, dst_col] = df.loc[mask_empty, src_col]
-                else:
-                    dst_num = pd.to_numeric(df[dst_col], errors="coerce").fillna(0.0)
-                    src_num = pd.to_numeric(df[src_col], errors="coerce").fillna(0.0)
-                    df[dst_col] = np.where((dst_num == 0.0) & (src_num != 0.0), src_num, dst_num) if np is not None else dst_num
-
-    # Ensure Vol_Ratio_20D and RSI_14 are numeric columns
-    for ind_col in ["Vol_Ratio_20D", "RSI_14"]:
-        if ind_col in df.columns:
-            df[ind_col] = pd.to_numeric(df[ind_col], errors="coerce").fillna(0.0)
-
-    # Compute Vol_Ratio_20D if zero/missing and Volume + 20D avg (or 1W_Vol) is available
-    vol_col_name = "Volume" if "Volume" in df.columns else ("Vol" if "Vol" in df.columns else None)
-    if vol_col_name is not None:
-        vol_series = pd.to_numeric(df[vol_col_name], errors="coerce").fillna(0.0)
-        avg20_col = next((c for c in ["Vol_20D_Avg", "Avg_Vol_20D", "20D_Avg_Vol", "1W_Vol"] if c in df.columns), None)
-        if avg20_col is not None:
-            avg20_series = pd.to_numeric(df[avg20_col], errors="coerce").fillna(0.0)
-            if "Vol_Ratio_20D" not in df.columns:
-                df["Vol_Ratio_20D"] = 0.0
-            vr_cur = pd.to_numeric(df["Vol_Ratio_20D"], errors="coerce").fillna(0.0)
-            calc_mask = (vr_cur == 0.0) & (vol_series > 0.0) & (avg20_series > 0.0)
-            if calc_mask.any():
-                df.loc[calc_mask, "Vol_Ratio_20D"] = (vol_series[calc_mask] / avg20_series[calc_mask]).round(2)
-
-    # Compute RSI_14 per symbol if zero/missing and sufficient close history exists in stream
-    price_col_name = next((c for c in ["Close", "LTP", "Price"] if c in df.columns), None)
-    if price_col_name is not None and "Symbol" in df.columns and not df.empty:
-        if "RSI_14" not in df.columns:
-            df["RSI_14"] = 0.0
-        rsi_cur = pd.to_numeric(df["RSI_14"], errors="coerce").fillna(0.0)
-        if (rsi_cur == 0.0).any():
-            sym_keys = df["Symbol"].apply(_extract_symbol_from_link)
-            px_series = pd.to_numeric(df[price_col_name], errors="coerce").fillna(0.0)
-            temp_df = pd.DataFrame({"_sym": sym_keys, "_px": px_series, "_idx": df.index}).sort_values("_idx")
-            for s_k, g in temp_df.groupby("_sym"):
-                px_list = [float(x) for x in g["_px"].tolist() if float(x) > 0]
-                if len(px_list) > 14:
-                    calc_rsi = _compute_wilder_rsi(px_list, 14)
-                    if calc_rsi is not None and calc_rsi > 0:
-                        for row_idx in g.index:
-                            if float(pd.to_numeric(df.loc[row_idx, "RSI_14"], errors="coerce") or 0.0) == 0.0:
-                                df.loc[row_idx, "RSI_14"] = float(calc_rsi)
-
-    # Populate Sector from Industry when Sector is N/A or blank
-    if "Industry" not in df.columns:
-        df["Industry"] = "N/A"
-    if "Sector" not in df.columns:
-        df["Sector"] = "N/A"
-    df["Industry"] = df["Industry"].astype(str).str.strip().replace("", "N/A")
-    df["Sector"] = df["Sector"].astype(str).str.strip().replace("", "N/A")
-    need_sec_mask = df["Sector"].str.upper().isin(["N/A", "NA", "NONE", "NAN", "-"])
-    if need_sec_mask.any():
-        df.loc[need_sec_mask, "Sector"] = df.loc[need_sec_mask, "Industry"].apply(_infer_sector_from_industry)
 
     return df
 
@@ -4152,13 +3973,10 @@ with tab_signals:
             for s in raw_symbols_order
         ]
 
-        table_df["Vol"] = pd.to_numeric(table_df["Vol"], errors="coerce").fillna(0).astype("int64")
-        table_df["1W_Vol"] = pd.to_numeric(table_df["1W_Vol"], errors="coerce").fillna(0).astype("int64")
-        table_df["Hits"] = pd.to_numeric(table_df["Hits"], errors="coerce").fillna(0).astype("int64")
-        for _nc in ["LTP", "SL", "Risk_Pct", "Dist_Pct", "R2", "RSI", "Turnover", "MCap"]:
-            if _nc in table_df.columns:
-                table_df[_nc] = pd.to_numeric(table_df[_nc], errors="coerce").fillna(0.0).astype("float64")
-        styled_table = style_signal_columns(table_df)
+        styled_table = style_signal_columns(table_df).format({
+            "Vol": lambda v: _format_indian_number_str(str(int(round(float(v or 0))))),
+            "1W_Vol": lambda v: _format_indian_number_str(str(int(round(float(v or 0))))),
+        })
         disabled_cols = [
             c for c in table_df.columns if c not in {"Watchlist", "Note"}
         ]
@@ -4188,8 +4006,8 @@ with tab_signals:
                 "MCap": st.column_config.NumberColumn(
                     "MCap", format="₹%,.0f Cr"
                 ),
-                "Vol": st.column_config.NumberColumn("Vol", format="%d"),
-                "1W_Vol": st.column_config.NumberColumn("1W Vol", format="%d"),
+                "Vol": st.column_config.TextColumn("Vol"),
+                "1W_Vol": st.column_config.TextColumn("1W Vol"),
                 "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
                 "Note": st.column_config.CheckboxColumn("Note"),
             },
@@ -4520,15 +4338,6 @@ with tab_live_stream:
 
                 return df_in.style.apply(_row_styler, axis=1)
 
-            for _lcol in display_live_df.columns:
-                if _lcol in {"Date", "Symbol", "Category", "Action", "Time", "Timestamp", "52W_Date", "52W High Date", "High_52W_Date", "Sector", "Industry", "Watchlist", "Note"}:
-                    continue
-                if pd.api.types.is_numeric_dtype(display_live_df[_lcol]):
-                    if _lcol in {"Day_Hits", "Total_Hits", "Volume", "Vol", "1W_Vol"}:
-                        display_live_df[_lcol] = pd.to_numeric(display_live_df[_lcol], errors="coerce").fillna(0).astype("int64")
-                    else:
-                        display_live_df[_lcol] = pd.to_numeric(display_live_df[_lcol], errors="coerce").fillna(0.0).astype("float64")
-
             edited_live_df = st.data_editor(
                 _style_live_stream(display_live_df),
                 column_config=live_col_config,
@@ -4564,30 +4373,6 @@ with tab_live_stream:
                 if st.session_state.editing_note_for in live_view_syms
                 else (live_view_syms[0] if live_view_syms else "")
             )
-
-            with st.expander("🇮🇳 Indian Comma-Separated Reference (xx,xx,xx,xxx)", expanded=False):
-                ind_cols_show = [c for c in display_live_df.columns if c not in {"Watchlist", "Note"}]
-                ind_ref_df = display_live_df[ind_cols_show].copy()
-                if "Symbol" in ind_ref_df.columns:
-                    ind_ref_df["Symbol"] = ind_ref_df["Symbol"].apply(_extract_symbol_from_link)
-                for _ic in ind_ref_df.columns:
-                    if pd.api.types.is_numeric_dtype(ind_ref_df[_ic]):
-                        icl = _ic.lower()
-                        if any(k in icl for k in ["ltp", "price", "close", "pivot", "breakout", "sl", "stop"]) and "pct" not in icl:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: format_indian_number(x, decimals=2, prefix="₹"))
-                        elif "turnover" in icl:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: format_indian_number(x, decimals=1, prefix="₹", suffix=" Cr"))
-                        elif "mcap" in icl or "market cap" in icl:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: format_indian_number(x, decimals=0, prefix="₹", suffix=" Cr"))
-                        elif "pct" in icl or "%" in icl or "dist" in icl:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: f"{float(x):.2f}%")
-                        elif "rvol" in icl or "ratio" in icl:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: f"{float(x):.2f}x")
-                        elif "rsi" in icl:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: f"{float(x):.1f}")
-                        else:
-                            ind_ref_df[_ic] = ind_ref_df[_ic].apply(lambda x: format_indian_number(x, decimals=0))
-                st.dataframe(ind_ref_df, hide_index=True, use_container_width=True)
 
             st.markdown("Select Symbol to view / edit trade plan note:")
             lc_combo, lc_btn = st.columns([5, 1])
