@@ -1848,60 +1848,33 @@ def _call_gemini_scrutiny_cached(
             "Deterministic Fallback",
         )
 
-    prompt = (
-        "You are a strict institutional Indian NSE swing-trading risk & setup auditor.
-"
-        f"Window analyzed: {window_start} to {window_end} (last 4 weeks).
-"
-        "CRITICAL ZERO-HALLUCINATION & ZERO-ASSUMPTION CONTRACT:
-"
-        "1. Use ONLY the exact numbers provided in the JSON candidate objects below. NEVER guess, approximate, or invent any percentage, price, indicator, news event, or fundamental fact not present in the JSON.
-"
-        "2. If you mention stop-loss risk percentage, copy the exact `exact_sl_risk_pct` value from JSON verbatim.
-"
-        "3. If `live_close` is null/missing, explicitly treat live market feed as unavailable for that ticker rather than assuming live price.
-"
-        "4. Qualification criteria for highest probability of hitting a 1:1.25+ swing target:
-"
-        "   - Must have a defined stop loss (`signal_sl` > 0 and `exact_sl_risk_pct` between 1.0% and 6.5%). If `signal_sl` == 0, verdict MUST be WATCH or REJECT (never QUALIFIED).
-"
-        "   - If live market metrics are present (`live_close` is not null): `live_close` should hold above `signal_sl` (not already stopped out) and ideally hold above `dma20` or `dma50` without overbought exhaustion (`effective_rsi` <= 75).
-"
-        "   - Favor multi-category confluence (`categories_count` >= 2), actionable setups (`actionable_4w` >= 1), trend smoothness (`best_r2` >= 0.40), and relative volume confirmation (`effective_rvol` >= 1.2).
-"
-        "Return ONLY valid JSON matching this schema:
-"
-        "{
-"
-        '  "top_winner_symbol": "SYMBOL",
-'
-        '  "evaluations": [
-'
-        "    {
-"
-        '      "symbol": "SYMBOL",
-'
-        '      "verdict": "QUALIFIED",
-'
-        '      "ai_score": 86.5,
-'
-        '      "trend_check": "PASS",
-'
-        '      "momentum_check": "PASS",
-'
-        '      "risk_check": "PASS",
-'
-        '      "rationale": "Factual 1-2 sentence rationale citing ONLY exact JSON fields"
-'
-        "    }
-"
-        "  ]
-"
-        "}
-"
-        f"Candidate JSON:
-{candidates_json}"
-    )
+    prompt = rf"""You are a strict institutional Indian NSE swing-trading risk & setup auditor.
+Window analyzed: {window_start} to {window_end} (last 4 weeks).
+CRITICAL ZERO-HALLUCINATION & ZERO-ASSUMPTION CONTRACT:
+1. Use ONLY the exact numbers provided in the JSON candidate objects below. NEVER guess, approximate, or invent any percentage, price, indicator, news event, or fundamental fact not present in the JSON.
+2. If you mention stop-loss risk percentage, copy the exact `exact_sl_risk_pct` value from JSON verbatim.
+3. If `live_close` is null/missing, explicitly treat live market feed as unavailable for that ticker rather than assuming live price.
+4. Qualification criteria for highest probability of hitting a 1:1.25+ swing target:
+   - Must have a defined stop loss (`signal_sl` > 0 and `exact_sl_risk_pct` between 1.0% and 6.5%). If `signal_sl` == 0, verdict MUST be WATCH or REJECT (never QUALIFIED).
+   - If live market metrics are present (`live_close` is not null): `live_close` should hold above `signal_sl` (not already stopped out) and ideally hold above `dma20` or `dma50` without overbought exhaustion (`effective_rsi` <= 75).
+   - Favor multi-category confluence (`categories_count` >= 2), actionable setups (`actionable_4w` >= 1), trend smoothness (`best_r2` >= 0.40), and relative volume confirmation (`effective_rvol` >= 1.2).
+Return ONLY valid JSON matching this schema:
+{{
+  "top_winner_symbol": "SYMBOL",
+  "evaluations": [
+    {{
+      "symbol": "SYMBOL",
+      "verdict": "QUALIFIED",
+      "ai_score": 86.5,
+      "trend_check": "PASS",
+      "momentum_check": "PASS",
+      "risk_check": "PASS",
+      "rationale": "Factual 1-2 sentence rationale citing ONLY exact JSON fields"
+    }}
+  ]
+}}
+Candidate JSON:
+{candidates_json}"""
 
     models = ["gemini-3.5-flash-lite", "gemini-3.6-flash"]
     payload = {
@@ -5615,8 +5588,7 @@ with tab_velocity:
                                 use_container_width=True,
                                 key=f"{k_pref}_save_note",
                             ):
-                                note_payload = "
-".join([
+                                note_payload = "\n".join([
                                     f"DATE: {selected_vel_date}",
                                     f"SOURCE: Velocity Model 6-Gate Ensemble (Vel Z {sel_row['Vel_ZScore']:.2f} | P_Top30 {sel_row['P_Fast_Move_Pct']:.1f}% | Hurst {sel_row['Hurst_60']:.2f})",
                                     f"CHECKLIST: {gates_passed}/6 — {verdict_txt}",
@@ -5972,14 +5944,14 @@ with tab_quant:
 
             with st.expander("📘 Plain-English Guide to Columns"):
                 st.markdown(
-                    "- **Verdict (`✅ BUY NEXT OPEN` vs `👀 WATCHLIST`)**: Only stocks passing statistical proof (`p <= 0.05`), historical win probability (`>= 46%`), and net expected return (`>= +0.60%` after Indian CNC taxes & slippage) get `BUY NEXT OPEN`.
-"
-                    "- **Entry / Stop Loss / Target**: Reference buy price near open, protective exit price (`-1.3 ATR`), and 15-day swing profit target (`+3.0 ATR`).
-"
-                    "- **Qty (₹500 Risk) & Max Loss (₹)**: Exact integer shares you can buy so that even if Stop Loss hits, your total net loss including STT, stamp duty, exchange fees, GST, DP charges, and slippage stays at or below **₹500**.
-"
-                    "- **Win Chance % & Net Edge %**: Historical percentage of similar 15-year setups that hit target before stop-loss, and average net % return per trade after all charges.
-"
+                    "- **Verdict (`✅ BUY NEXT OPEN` vs `👀 WATCHLIST`)**: Only stocks passing statistical proof (`p <= 0.05`), historical win probability (`>= 46%`), and net expected return (`>= +0.60%` after Indian CNC taxes & slippage) get `BUY NEXT OPEN`."
+""
+                    "- **Entry / Stop Loss / Target**: Reference buy price near open, protective exit price (`-1.3 ATR`), and 15-day swing profit target (`+3.0 ATR`)."
+""
+                    "- **Qty (₹500 Risk) & Max Loss (₹)**: Exact integer shares you can buy so that even if Stop Loss hits, your total net loss including STT, stamp duty, exchange fees, GST, DP charges, and slippage stays at or below **₹500**."
+""
+                    "- **Win Chance % & Net Edge %**: Historical percentage of similar 15-year setups that hit target before stop-loss, and average net % return per trade after all charges."
+""
                     "- **Stat Proof (p)**: Statistical p-value comparing similar historical setups against random entries; values below **0.05** confirm a genuine historical edge rather than luck."
                 )
 
