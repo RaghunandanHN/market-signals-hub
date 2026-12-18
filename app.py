@@ -97,6 +97,17 @@ st.markdown(
         border-color: #7dd3fc !important;
         color: #0369a1 !important;
       }
+      .sig-compact-row div[data-testid="stCheckbox"] {
+        margin-bottom: 0 !important;
+        padding-top: 0.25rem;
+      }
+      .sig-compact-row div[data-testid="stSlider"] {
+        padding-top: 0 !important;
+      }
+      .sig-compact-row label p {
+        font-size: 0.8rem !important;
+        white-space: nowrap;
+      }
       .notes-sym-link {
         color: #0369a1 !important;
         text-decoration: none;
@@ -1425,7 +1436,10 @@ with tab_summary:
     km5.metric("Saved Notes", len(st.session_state.notes))
 
     if day_unified.empty:
-        st.info(f"No signals recorded on **{selected_summary_date}** across Signals, Live Stream, or Institutional Swing. Select another date above to inspect historical confluence.")
+        st.info(
+            f"No signals recorded on **{selected_summary_date}** across Signals, Live Stream, or Institutional Swing. "
+            "Select another date above to inspect historical confluence."
+        )
     else:
         prior_dates_sorted = sorted(prior_unified["Date"].unique().tolist(), reverse=True)
         prev_day_str = prior_dates_sorted[0] if prior_dates_sorted else None
@@ -1559,162 +1573,159 @@ with tab_summary:
         )
 
 # ==============================================================================
-# TAB 2: SIGNALS (WITH LHS CONTROLS MOVED TO TOP)
+# TAB 2: SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
 # ==============================================================================
 with tab_signals:
-    with st.container(border=True):
-        st.markdown("### 🔍 Signal Filters")
-        if not df_all.empty:
-            fc1, fc2, fc3, fc4 = st.columns([1.4, 1.4, 1.4, 1.0])
-            with fc1:
-                date_period = st.selectbox(
-                    "Date Period",
-                    options=["Latest Session", "All Dates", "Custom Date"],
-                    index=0,
-                    key="sig_top_date_period",
-                )
-            unique_dates = sorted(
-                df_all["Date"].replace("", pd.NA).dropna().unique(), reverse=True
+    if not df_all.empty:
+        unique_dates = sorted(
+            df_all["Date"].replace("", pd.NA).dropna().unique(), reverse=True
+        )
+        available_strats = [
+            s
+            for s in dict.fromkeys(ALL_STRATEGIES + sorted(df_all["Strategy"].unique()))
+            if s not in REMOVED_STRATEGIES
+        ]
+        saved_unchecked_strats = load_unchecked_prefs("off_strats", "unchecked_strategies")
+        for strat in available_strats:
+            w_key = f"chk_strat_{strat}"
+            if w_key not in st.session_state:
+                st.session_state[w_key] = strat not in saved_unchecked_strats
+
+        readiness_options = ["Ready", "Wait"]
+        saved_unchecked_acts = load_unchecked_prefs("off_acts", "unchecked_actions")
+        for r_opt in readiness_options:
+            w_key = f"chk_readiness_{r_opt}"
+            if w_key not in st.session_state:
+                st.session_state[w_key] = r_opt not in saved_unchecked_acts
+
+        st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
+        r1, r2, r3, r4, r5, r6, r7 = st.columns([1.35, 1.35, 0.72, 0.72, 1.45, 1.65, 0.95], gap="small")
+
+        with r1:
+            date_period = st.selectbox(
+                "Date Period",
+                options=["Latest Session", "All Dates", "Custom Date"],
+                index=0,
+                label_visibility="collapsed",
+                key="sig_top_date_period",
             )
-            active_date_label = unique_dates[0] if unique_dates else ""
 
-            if date_period == "Latest Session" and unique_dates:
-                selected_dates = [unique_dates[0]]
-            elif date_period == "Custom Date" and unique_dates:
-                parsed_valid_dates = sorted(
-                    {
-                        pd.to_datetime(d, errors="coerce").date()
-                        for d in unique_dates
-                        if pd.notna(pd.to_datetime(d, errors="coerce"))
-                    }
-                )
-                min_d = parsed_valid_dates[0] if parsed_valid_dates else today_date_obj
-                max_d = parsed_valid_dates[-1] if parsed_valid_dates else today_date_obj
-                default_from = max(min_d, max_d - timedelta(days=7))
-                with fc2:
-                    from_dt = st.date_input(
-                        "From Date",
-                        value=default_from,
-                        min_value=min_d,
-                        max_value=max_d,
-                        key="sig_custom_from_date",
-                    )
-                with fc3:
-                    to_dt = st.date_input(
-                        "To Date",
-                        value=max_d,
-                        min_value=min_d,
-                        max_value=max_d,
-                        key="sig_custom_to_date",
-                    )
-                start_bound, end_bound = (to_dt, from_dt) if from_dt > to_dt else (from_dt, to_dt)
-                selected_dates = [
-                    d
-                    for d in unique_dates
-                    if pd.notna(pd.to_datetime(d, errors="coerce"))
-                    and start_bound <= pd.to_datetime(d, errors="coerce").date() <= end_bound
-                ]
-                active_date_label = f"{start_bound.strftime('%Y-%m-%d')} to {end_bound.strftime('%Y-%m-%d')}"
-            else:
-                selected_dates = list(unique_dates)
-                active_date_label = "All Dates"
-                with fc2:
-                    st.caption(f"Active Date: **{active_date_label}**")
-
-            with fc4:
-                st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
-                if st.button("🔄 Refresh Data", use_container_width=True, key="btn_sig_refresh"):
-                    st.cache_data.clear()
-                    st.session_state.watchlist = load_watchlist_synced()
-                    st.session_state.notes = load_notes_synced()
-                    st.rerun()
-
-            if date_period != "All Dates":
-                st.caption(f"Active Date: **{active_date_label}**")
-
-            sc_wl, sc_act, sc_r2 = st.columns([1.4, 1.4, 2.2])
-            with sc_wl:
-                watchlist_only = st.checkbox(
-                    f"Show Watchlist Only ({len(st.session_state.watchlist)})",
-                    value=False,
-                    key="sig_top_wl_only",
-                )
-            with sc_act:
-                readiness_options = ["Ready", "Wait"]
-                saved_unchecked_acts = load_unchecked_prefs("off_acts", "unchecked_actions")
-                act_c1, act_c2 = st.columns(2)
-                for i_act, r_opt in enumerate(readiness_options):
-                    w_key = f"chk_readiness_{r_opt}"
-                    if w_key not in st.session_state:
-                        st.session_state[w_key] = r_opt not in saved_unchecked_acts
-                    with (act_c1 if i_act == 0 else act_c2):
-                        st.checkbox(
-                            r_opt,
-                            key=w_key,
-                            on_change=persist_checkbox_group,
-                            args=("act", readiness_options, "chk_readiness_"),
-                        )
-                selected_readiness = [
-                    r_opt
-                    for r_opt in readiness_options
-                    if st.session_state.get(f"chk_readiness_{r_opt}", True)
-                ]
-            with sc_r2:
-                min_r2 = st.slider(
-                    "Min Smoothness (R²)",
-                    min_value=0.0,
-                    max_value=1.0,
-                    value=0.0,
-                    step=0.05,
-                    key="sig_top_min_r2",
-                )
-
-            available_strats = [
-                s
-                for s in dict.fromkeys(ALL_STRATEGIES + sorted(df_all["Strategy"].unique()))
-                if s not in REMOVED_STRATEGIES
-            ]
-            saved_unchecked_strats = load_unchecked_prefs(
-                "off_strats", "unchecked_strategies"
-            )
-            strat_cols = st.columns(max(1, len(available_strats)))
-            for idx_s, strat in enumerate(available_strats):
-                w_key = f"chk_strat_{strat}"
-                if w_key not in st.session_state:
-                    st.session_state[w_key] = strat not in saved_unchecked_strats
-                with strat_cols[idx_s]:
+        selected_strategies = [
+            s for s in available_strats if st.session_state.get(f"chk_strat_{s}", True)
+        ]
+        with r2:
+            with st.popover(f"Strategies ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
+                for strat in available_strats:
                     st.checkbox(
                         strat,
-                        key=w_key,
+                        key=f"chk_strat_{strat}",
                         on_change=persist_checkbox_group,
                         args=("strat", available_strats, "chk_strat_"),
                     )
-            selected_strategies = [
-                s
-                for s in available_strats
-                if st.session_state.get(f"chk_strat_{s}", True)
+        selected_strategies = [
+            s for s in available_strats if st.session_state.get(f"chk_strat_{s}", True)
+        ]
+
+        with r3:
+            st.checkbox(
+                "Ready",
+                key="chk_readiness_Ready",
+                on_change=persist_checkbox_group,
+                args=("act", readiness_options, "chk_readiness_"),
+            )
+        with r4:
+            st.checkbox(
+                "Wait",
+                key="chk_readiness_Wait",
+                on_change=persist_checkbox_group,
+                args=("act", readiness_options, "chk_readiness_"),
+            )
+        selected_readiness = [
+            r_opt for r_opt in readiness_options if st.session_state.get(f"chk_readiness_{r_opt}", True)
+        ]
+
+        with r5:
+            watchlist_only = st.checkbox(
+                f"Watchlist ({len(st.session_state.watchlist)})",
+                value=False,
+                key="sig_top_wl_only",
+            )
+
+        with r6:
+            min_r2 = st.slider(
+                "Min R²",
+                min_value=0.0,
+                max_value=1.0,
+                value=0.0,
+                step=0.05,
+                label_visibility="collapsed",
+                key="sig_top_min_r2",
+            )
+
+        with r7:
+            if st.button("🔄 Refresh", use_container_width=True, key="btn_sig_refresh"):
+                st.cache_data.clear()
+                st.session_state.watchlist = load_watchlist_synced()
+                st.session_state.notes = load_notes_synced()
+                st.rerun()
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        active_date_label = unique_dates[0] if unique_dates else ""
+        if date_period == "Latest Session" and unique_dates:
+            selected_dates = [unique_dates[0]]
+        elif date_period == "Custom Date" and unique_dates:
+            parsed_valid_dates = sorted(
+                {
+                    pd.to_datetime(d, errors="coerce").date()
+                    for d in unique_dates
+                    if pd.notna(pd.to_datetime(d, errors="coerce"))
+                }
+            )
+            min_d = parsed_valid_dates[0] if parsed_valid_dates else today_date_obj
+            max_d = parsed_valid_dates[-1] if parsed_valid_dates else today_date_obj
+            d1, d2, d3 = st.columns([1.2, 1.2, 3.6], gap="small")
+            with d1:
+                from_dt = st.date_input(
+                    "From",
+                    value=max(min_d, max_d - timedelta(days=7)),
+                    min_value=min_d,
+                    max_value=max_d,
+                    key="sig_custom_from_date",
+                )
+            with d2:
+                to_dt = st.date_input(
+                    "To",
+                    value=max_d,
+                    min_value=min_d,
+                    max_value=max_d,
+                    key="sig_custom_to_date",
+                )
+            start_bound, end_bound = (to_dt, from_dt) if from_dt > to_dt else (from_dt, to_dt)
+            selected_dates = [
+                d for d in unique_dates
+                if pd.notna(pd.to_datetime(d, errors="coerce"))
+                and start_bound <= pd.to_datetime(d, errors="coerce").date() <= end_bound
             ]
+            active_date_label = f"{start_bound.strftime('%Y-%m-%d')} → {end_bound.strftime('%Y-%m-%d')}"
+            with d3:
+                st.caption(f"R² ≥ {min_r2:.2f} · Active: {active_date_label}")
         else:
-            st.info("No signals available.")
-            selected_dates = []
-            watchlist_only = False
-            selected_strategies = []
-            selected_readiness = []
-            min_r2 = 0.0
+            selected_dates = list(unique_dates)
+            active_date_label = "All Dates" if date_period == "All Dates" else active_date_label
+            st.caption(f"R² ≥ {min_r2:.2f} · Active: {active_date_label}")
+    else:
+        st.info("No signals available.")
+        selected_dates, selected_strategies, selected_readiness = [], [], []
+        watchlist_only, min_r2 = False, 0.0
 
     df_view = df_all.copy()
     if not df_view.empty:
         if selected_dates:
             df_view = df_view[df_view["Date"].isin(selected_dates)]
-        if selected_strategies:
-            df_view = df_view[df_view["Strategy"].isin(selected_strategies)]
-        else:
-            df_view = df_view.iloc[0:0]
+        df_view = df_view[df_view["Strategy"].isin(selected_strategies)] if selected_strategies else df_view.iloc[0:0]
         if selected_readiness:
             df_view["_readiness_bucket"] = df_view["Action"].apply(_classify_signal_readiness)
-            df_view = df_view[df_view["_readiness_bucket"].isin(selected_readiness)].drop(
-                columns=["_readiness_bucket"]
-            )
+            df_view = df_view[df_view["_readiness_bucket"].isin(selected_readiness)].drop(columns=["_readiness_bucket"])
         else:
             df_view = df_view.iloc[0:0]
         df_view = df_view[df_view["R2"] >= min_r2]
@@ -1726,54 +1737,34 @@ with tab_signals:
     else:
         table_df = (
             df_view[SIGNALS_TABLE_COLUMNS]
-            .sort_values(
-                by=["Date", "Hits", "R2"], ascending=[False, False, False]
-            )
+            .sort_values(by=["Date", "Hits", "R2"], ascending=[False, False, False])
             .copy()
         )
         raw_symbols_order = table_df["Symbol"].tolist()
         table_df["Symbol"] = [_build_tv_link(s) for s in raw_symbols_order]
-        table_df["Watchlist"] = [
-            s in st.session_state.watchlist for s in raw_symbols_order
-        ]
-        table_df["Note"] = [
-            bool(str(st.session_state.notes.get(s, "")).strip())
-            for s in raw_symbols_order
-        ]
+        table_df["Watchlist"] = [s in st.session_state.watchlist for s in raw_symbols_order]
+        table_df["Note"] = [bool(str(st.session_state.notes.get(s, "")).strip()) for s in raw_symbols_order]
 
         styled_table = style_signal_columns(table_df).format({
             "Vol": lambda v: _format_indian_number_str(str(int(round(_safe_float(v, 0.0))))),
             "1W_Vol": lambda v: _format_indian_number_str(str(int(round(_safe_float(v, 0.0))))),
         })
-        disabled_cols = [
-            c for c in table_df.columns if c not in {"Watchlist", "Note"}
-        ]
+        disabled_cols = [c for c in table_df.columns if c not in {"Watchlist", "Note"}]
 
         edited_df = st.data_editor(
             styled_table,
             column_config={
-                "Symbol": st.column_config.LinkColumn(
-                    "Symbol",
-                    display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
-                ),
+                "Symbol": st.column_config.LinkColumn("Symbol", display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*"),
                 "Hits": st.column_config.NumberColumn("Hits", format="%d"),
                 "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
                 "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
-                "Risk_Pct": st.column_config.NumberColumn(
-                    "Risk%", format="%.1f%%"
-                ),
-                "Dist_Pct": st.column_config.NumberColumn(
-                    "Dist to 52WH%", format="%.1f%%"
-                ),
+                "Risk_Pct": st.column_config.NumberColumn("Risk%", format="%.1f%%"),
+                "Dist_Pct": st.column_config.NumberColumn("Dist to 52WH%", format="%.1f%%"),
                 "52W_Date": st.column_config.TextColumn("52W Date"),
                 "R2": st.column_config.NumberColumn("R²", format="%.2f"),
                 "RSI": st.column_config.NumberColumn("RSI", format="%.0f"),
-                "Turnover": st.column_config.NumberColumn(
-                    "Turnover", format="₹%.1f Cr"
-                ),
-                "MCap": st.column_config.NumberColumn(
-                    "MCap", format="₹%,.0f Cr"
-                ),
+                "Turnover": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
+                "MCap": st.column_config.NumberColumn("MCap", format="₹%,.0f Cr"),
                 "Vol": st.column_config.TextColumn("Vol"),
                 "1W_Vol": st.column_config.TextColumn("1W Vol"),
                 "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
@@ -1782,7 +1773,7 @@ with tab_signals:
             disabled=disabled_cols,
             hide_index=True,
             use_container_width=True,
-            height=580,
+            height=640,
             key="signals_data_editor",
         )
 
@@ -1816,18 +1807,12 @@ with tab_signals:
             chosen_note_sym = st.selectbox(
                 "Select Symbol to view / edit trade plan note:",
                 options=view_syms,
-                index=(
-                    view_syms.index(default_sym)
-                    if default_sym in view_syms
-                    else 0
-                ),
+                index=view_syms.index(default_sym) if default_sym in view_syms else 0,
                 label_visibility="collapsed",
                 key="quick_note_symbol_select",
             )
         with c_btn:
-            if st.button(
-                "Edit Note", use_container_width=True, key="btn_edit_note_below"
-            ):
+            if st.button("Edit Note", use_container_width=True, key="btn_edit_note_below"):
                 st.session_state.editing_note_for = chosen_note_sym
 
         if chosen_note_sym and (
@@ -1836,9 +1821,7 @@ with tab_signals:
         ):
             with st.container(border=True):
                 st.markdown(f"**Trade Plan Note — {chosen_note_sym}**")
-                current_trade_note = st.session_state.notes.get(
-                    chosen_note_sym, ""
-                )
+                current_trade_note = st.session_state.notes.get(chosen_note_sym, "")
                 draft_note = st.text_area(
                     f"Trade plan note for {chosen_note_sym}",
                     value=current_trade_note,
@@ -1847,30 +1830,20 @@ with tab_signals:
                     key=f"inline_note_area_{chosen_note_sym}",
                 )
                 b_save, b_clear, b_close = st.columns([1, 1, 1])
-                if b_save.button(
-                    "Save Trade Note",
-                    type="primary",
-                    key=f"save_inline_note_{chosen_note_sym}",
-                ):
+                if b_save.button("Save Trade Note", type="primary", key=f"save_inline_note_{chosen_note_sym}"):
                     if draft_note.strip():
-                        st.session_state.notes[chosen_note_sym] = (
-                            draft_note.strip()
-                        )
+                        st.session_state.notes[chosen_note_sym] = draft_note.strip()
                     else:
                         st.session_state.notes.pop(chosen_note_sym, None)
                     save_notes_synced(st.session_state.notes)
                     st.success(f"Saved note for {chosen_note_sym}.")
                     st.rerun()
-                if b_clear.button(
-                    "Clear Note", key=f"clear_inline_note_{chosen_note_sym}"
-                ):
+                if b_clear.button("Clear Note", key=f"clear_inline_note_{chosen_note_sym}"):
                     st.session_state.notes.pop(chosen_note_sym, None)
                     save_notes_synced(st.session_state.notes)
                     st.session_state.editing_note_for = None
                     st.rerun()
-                if b_close.button(
-                    "Close Editor", key=f"close_inline_note_{chosen_note_sym}"
-                ):
+                if b_close.button("Close Editor", key=f"close_inline_note_{chosen_note_sym}"):
                     st.session_state.editing_note_for = None
                     st.rerun()
 
