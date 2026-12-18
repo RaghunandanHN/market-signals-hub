@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import html
 import json
 import math
 import os
@@ -191,6 +192,200 @@ st.markdown(
       }
       button[data-testid="collapsedControl"] {
         display: none !important;
+      }
+      /* Zero-Scroll Single-Viewport Summary Command Center */
+      .hnr-kpi-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+        color: #f8fafc;
+        border-radius: 7px;
+        padding: 0.28rem 0.7rem;
+        margin-bottom: 0.25rem;
+        font-size: 0.76rem;
+        box-shadow: 0 1px 3px rgba(15,23,42,0.12);
+      }
+      .hnr-kpi-group {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+        flex-wrap: wrap;
+      }
+      .hnr-kpi-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.28rem;
+      }
+      .hnr-kpi-num {
+        font-weight: 800;
+        color: #38bdf8;
+        font-size: 0.84rem;
+      }
+      .hnr-kpi-gold {
+        font-weight: 800;
+        color: #facc15;
+        font-size: 0.84rem;
+      }
+      .hnr-kpi-green {
+        font-weight: 800;
+        color: #4ade80;
+        font-size: 0.84rem;
+      }
+      .hnr-panel-card {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 0.35rem 0.5rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .hnr-panel-hdr {
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: #0f172a;
+        padding-bottom: 0.22rem;
+        margin-bottom: 0.22rem;
+        border-bottom: 1.5px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .hnr-panel-sub {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #475569;
+      }
+      .hnr-rank-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.74rem;
+      }
+      .hnr-rank-table th {
+        text-align: left;
+        font-size: 0.67rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        color: #475569;
+        background: #f8fafc;
+        padding: 0.2rem 0.35rem;
+        border-bottom: 1px solid #cbd5e1;
+        white-space: nowrap;
+      }
+      .hnr-rank-table td {
+        padding: 0.21rem 0.35rem;
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+        line-height: 1.25;
+      }
+      .hnr-rank-table tr:last-child td {
+        border-bottom: none;
+      }
+      .hnr-rank-badge {
+        display: inline-block;
+        font-weight: 800;
+        font-size: 0.68rem;
+        padding: 0.06rem 0.32rem;
+        border-radius: 4px;
+        white-space: nowrap;
+      }
+      .hnr-t1-badge {
+        background: #dcfce7;
+        color: #166534;
+        border: 1px solid #86efac;
+      }
+      .hnr-t2-badge {
+        background: #e0f2fe;
+        color: #075985;
+        border: 1px solid #7dd3fc;
+      }
+      .hnr-t3-badge {
+        background: #fef3c7;
+        color: #92400e;
+        border: 1px solid #fde68a;
+      }
+      .hnr-conf-pill {
+        display: inline-block;
+        font-weight: 700;
+        font-size: 0.69rem;
+        color: #0f172a;
+        background: #f1f5f9;
+        padding: 0.05rem 0.3rem;
+        border-radius: 4px;
+        white-space: nowrap;
+      }
+      .hnr-stock-chip {
+        display: inline-block;
+        padding: 0.06rem 0.34rem;
+        margin: 0.05rem 0.14rem 0.05rem 0;
+        border-radius: 4px;
+        background: #f0f9ff;
+        border: 1px solid #bae6fd;
+        color: #0369a1 !important;
+        font-weight: 700;
+        font-size: 0.72rem;
+        text-decoration: none !important;
+        white-space: nowrap;
+        transition: all 0.1s ease-in-out;
+      }
+      .hnr-stock-chip:hover {
+        background: #0284c7;
+        color: #ffffff !important;
+        border-color: #0369a1;
+      }
+      .hnr-stock-chip-conf {
+        background: #fef9c3;
+        border: 1.5px solid #eab308;
+        color: #854d0e !important;
+      }
+      .hnr-stock-chip-conf:hover {
+        background: #ca8a04;
+        color: #ffffff !important;
+        border-color: #a16207;
+      }
+      .hnr-stock-chip-wl {
+        box-shadow: inset 0 0 0 1px #16a34a;
+      }
+      .hnr-mini-tag {
+        display: inline-block;
+        padding: 0.04rem 0.26rem;
+        margin: 0.04rem 0.1rem 0.04rem 0;
+        border-radius: 3px;
+        font-size: 0.65rem;
+        font-weight: 600;
+        background: #f1f5f9;
+        color: #334155;
+        border: 1px solid #e2e8f0;
+        white-space: nowrap;
+      }
+      .hnr-mini-tag-t1 {
+        background: #dcfce7;
+        color: #166534;
+        border-color: #86efac;
+      }
+      .hnr-mini-tag-t2 {
+        background: #e0f2fe;
+        color: #075985;
+        border-color: #7dd3fc;
+      }
+      .hnr-mini-tag-t3 {
+        background: #fef3c7;
+        color: #92400e;
+        border-color: #fde68a;
+      }
+      .hnr-relay-flow {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: #0f172a;
+      }
+      .hnr-relay-arrow {
+        color: #0284c7;
+        font-weight: 800;
+        padding: 0 0.15rem;
+      }
+      .hnr-scroll-box {
+        max-height: 238px;
+        overflow-y: auto;
+        padding-right: 2px;
       }
     </style>
     """,
@@ -1160,6 +1355,178 @@ def style_signal_columns(df: pd.DataFrame):
     return df.style.apply(_style_row, axis=1)
 
 
+# Definitive Power Ranking of All 9 Institutional Screeners (Ranked by Live-Trade Edge)
+DEFINITIVE_POWER_RANKING = [
+    {
+        "rank": 1,
+        "tier": "Tier 1",
+        "tier_cls": "hnr-t1-badge",
+        "tag_cls": "hnr-mini-tag-t1",
+        "confidence": 94,
+        "name": "Sub-Zero MACD Velocity",
+        "short_label": "#1 MACD (94%)",
+        "script": "HNR_MACD_ZeroCross_Pullback.py (v3.1.3)",
+        "stage": 2,
+        "stage_name": "Stage 2: Momentum Ignition",
+    },
+    {
+        "rank": 2,
+        "tier": "Tier 1",
+        "tier_cls": "hnr-t1-badge",
+        "tag_cls": "hnr-mini-tag-t1",
+        "confidence": 93,
+        "name": "Institutional Swing (1D+1H)",
+        "short_label": "#2 Inst Swing (93%)",
+        "script": "institutional_swing_engine.py (v2.9.4)",
+        "stage": 2,
+        "stage_name": "Stage 2: MTF EMA Pullback",
+    },
+    {
+        "rank": 3,
+        "tier": "Tier 1",
+        "tier_cls": "hnr-t1-badge",
+        "tag_cls": "hnr-mini-tag-t1",
+        "confidence": 92,
+        "name": "VCP Contraction",
+        "short_label": "#3 VCP (92%)",
+        "script": "HNR_VCP_2.py (v3.0.8)",
+        "stage": 3,
+        "stage_name": "Stage 3: Volatility Coil",
+    },
+    {
+        "rank": 4,
+        "tier": "Tier 1",
+        "tier_cls": "hnr-t1-badge",
+        "tag_cls": "hnr-mini-tag-t1",
+        "confidence": 90,
+        "name": "EMA20 Pullback Reversal",
+        "short_label": "#4 EMA20 (90%)",
+        "script": "HNR_EMA20_Pullback_Reversal_2.py (v3.0.9)",
+        "stage": 2,
+        "stage_name": "Stage 2: 20-EMA Bounce",
+    },
+    {
+        "rank": 5,
+        "tier": "Tier 2",
+        "tier_cls": "hnr-t2-badge",
+        "tag_cls": "hnr-mini-tag-t2",
+        "confidence": 88,
+        "name": "VDU 50-DMA Coil",
+        "short_label": "#5 VDU Coil (88%)",
+        "script": "HNR_Volume_Dryup.py (v3.1.1)",
+        "stage": 3,
+        "stage_name": "Stage 3: Seller Dry-Up",
+    },
+    {
+        "rank": 6,
+        "tier": "Tier 2",
+        "tier_cls": "hnr-t2-badge",
+        "tag_cls": "hnr-mini-tag-t2",
+        "confidence": 86,
+        "name": "AVWAP / Liquidity Sweep",
+        "short_label": "#6 AVWAP (86%)",
+        "script": "HNR_VWAP_Liquidity_2.py (v3.0.8)",
+        "stage": 1,
+        "stage_name": "Stage 1: Stop-Hunt / AVWAP",
+    },
+    {
+        "rank": 7,
+        "tier": "Tier 2",
+        "tier_cls": "hnr-t2-badge",
+        "tag_cls": "hnr-mini-tag-t2",
+        "confidence": 84,
+        "name": "20D Pivot Volume Breakout",
+        "short_label": "#7 20DMA BO (84%)",
+        "script": "HNR_20D_Pivot_Volume_Breakout.py (v3.1.8)",
+        "stage": 4,
+        "stage_name": "Stage 4: Pivot Expansion",
+    },
+    {
+        "rank": 8,
+        "tier": "Tier 3",
+        "tier_cls": "hnr-t3-badge",
+        "tag_cls": "hnr-mini-tag-t3",
+        "confidence": 82,
+        "name": "MTF RSI Low Hook-Up",
+        "short_label": "#8 RSI Low (82%)",
+        "script": "HNR_RSI_Low_Screener.py (v3.1.3)",
+        "stage": 1,
+        "stage_name": "Stage 1: Oversold Hook-Up",
+    },
+    {
+        "rank": 9,
+        "tier": "Tier 3",
+        "tier_cls": "hnr-t3-badge",
+        "tag_cls": "hnr-mini-tag-t3",
+        "confidence": 79,
+        "name": "Structural Swing Low",
+        "short_label": "#9 Swing Low (79%)",
+        "script": "hnr_swing_low_scanner_2.py (v3.0.6)",
+        "stage": 1,
+        "stage_name": "Stage 1: Support Pivot",
+    },
+]
+
+RANK_META_BY_NUM = {item["rank"]: item for item in DEFINITIVE_POWER_RANKING}
+
+
+def _map_signal_to_power_rank(source: str, category: str) -> int | None:
+    """
+    Maps any signal from Signals (sheet1), Live Stream (Signals), or Institutional Swing (Sector_Quant)
+    to its corresponding Rank #1..#9 in the Definitive Power Ranking.
+    """
+    src = str(source or "").strip().lower()
+    cat = str(category or "").strip().lower()
+
+    if "institutional" in src or "sector_quant" in src or cat.startswith("institutional"):
+        if "(t6)" in cat:
+            return None
+        return 2
+
+    if "macd" in cat:
+        return 1
+    if "vcp" in cat:
+        return 3
+    if "ema20" in cat or "ema 20" in cat:
+        return 4
+    if "vdu" in cat or "dryup" in cat or "dry-up" in cat or "50-dma" in cat:
+        return 5
+    if "avwap" in cat or "vwap" in cat or "liquidity" in cat or "sweep" in cat:
+        return 6
+    if "20dma" in cat or "20-dma" in cat or "20d" in cat or "pivot" in cat or "increasing trend" in cat:
+        return 7
+    if "rsi" in cat:
+        return 8
+    if "swing low" in cat or "swing_low" in cat:
+        return 9
+    return None
+
+
+def _render_tv_stock_chip(
+    sym: str,
+    is_confluence: bool = False,
+    is_watchlist: bool = False,
+    badge_suffix: str = "",
+    tooltip: str = "",
+) -> str:
+    clean_sym = str(sym or "").strip().upper()
+    sanitized_tv = clean_sym.replace("-", "_").replace("&", "_")
+    tv_url = f"https://www.tradingview.com/chart/{TRADINGVIEW_LAYOUT_ID}/?symbol=NSE:{sanitized_tv}&interval=D"
+    cls_list = ["hnr-stock-chip"]
+    if is_confluence:
+        cls_list.append("hnr-stock-chip-conf")
+    if is_watchlist:
+        cls_list.append("hnr-stock-chip-wl")
+    cls_str = " ".join(cls_list)
+    title_attr = f' title="{html.escape(tooltip, quote=True)}"' if tooltip else ""
+    suffix_html = f" <span style='font-size:0.63rem;opacity:0.88;'>{html.escape(badge_suffix)}</span>" if badge_suffix else ""
+    return (
+        f'<a class="{cls_str}" href="{html.escape(tv_url, quote=True)}" '
+        f'target="_blank" rel="noopener noreferrer"{title_attr}>'
+        f"{html.escape(clean_sym)}{suffix_html}</a>"
+    )
+
+
 def _build_unified_events(
     sig_df: pd.DataFrame,
     live_df: pd.DataFrame,
@@ -1173,6 +1540,7 @@ def _build_unified_events(
             dt = _parse_iso_date_str(r.get("Date", ""))
             cat = str(r.get("Strategy", "")).strip() or "Uncategorized"
             if sym and dt:
+                rk = _map_signal_to_power_rank("Signals", cat)
                 rows.append({
                     "Date": dt,
                     "Symbol": sym,
@@ -1180,6 +1548,7 @@ def _build_unified_events(
                     "Category": cat,
                     "Action": str(r.get("Action", "")).strip(),
                     "LTP": _safe_float(r.get("LTP", 0.0)),
+                    "Rank": rk,
                 })
 
     if live_df is not None and not live_df.empty and "Symbol" in live_df.columns:
@@ -1191,6 +1560,7 @@ def _build_unified_events(
                 r.get("Close", r.get("LTP", r.get("Price", 0.0))), 0.0
             )
             if sym and dt:
+                rk = _map_signal_to_power_rank("Live Stream", cat)
                 rows.append({
                     "Date": dt,
                     "Symbol": sym,
@@ -1198,6 +1568,7 @@ def _build_unified_events(
                     "Category": f"Live: {cat}",
                     "Action": str(r.get("Action", cat)).strip(),
                     "LTP": px,
+                    "Rank": rk,
                 })
 
     if inst_df is not None and not inst_df.empty:
@@ -1207,12 +1578,15 @@ def _build_unified_events(
             ).strip().upper()
             dt = _parse_iso_date_str(r.get("Date", ""))
             tier = str(r.get("Tier", "")).strip()
+            if tier.upper() == "T6":
+                continue
             cat = f"Institutional ({tier})" if tier else "Institutional Swing"
             act = str(
                 r.get("Legends Action Plan", r.get("Action", ""))
             ).strip()
             px = _safe_float(r.get("LTP", 0.0))
             if sym and dt:
+                rk = _map_signal_to_power_rank("Institutional Swing", cat)
                 rows.append({
                     "Date": dt,
                     "Symbol": sym,
@@ -1220,11 +1594,12 @@ def _build_unified_events(
                     "Category": cat,
                     "Action": act,
                     "LTP": px,
+                    "Rank": rk,
                 })
 
     if not rows:
         return pd.DataFrame(
-            columns=["Date", "Symbol", "Source", "Category", "Action", "LTP"]
+            columns=["Date", "Symbol", "Source", "Category", "Action", "LTP", "Rank"]
         )
     return pd.DataFrame(rows)
 
@@ -1384,11 +1759,9 @@ today_date_obj = datetime.now().date()
 ])
 
 # ==============================================================================
-# TAB 1: SUMMARY
+# TAB 1: SUMMARY (SINGLE-SCREEN POWER RANKING, CONFLUENCE & STAGE RELAY HUB)
 # ==============================================================================
 with tab_summary:
-    st.markdown("### 📋 Daily Market Signals Summary & Confluence Analytics")
-
     unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
     available_summary_dates = sorted(
         {
@@ -1405,17 +1778,30 @@ with tab_summary:
         else 0
     )
 
-    sc_top1, sc_top2 = st.columns([1.6, 4.4])
-    with sc_top1:
+    day_unified = pd.DataFrame(columns=unified_df.columns)
+    selected_summary_date = available_summary_dates[default_sum_idx]
+
+    # Ultra-compact single-line control bar (Date selector + Lookback window + Refresh + KPI Bar)
+    ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4 = st.columns([1.15, 1.15, 0.85, 3.85], gap="small")
+    with ctrl_c1:
         selected_summary_date = st.selectbox(
-            "Filter Summary by Date",
+            "Session Date",
             options=available_summary_dates,
             index=default_sum_idx,
+            label_visibility="collapsed",
             key="summary_date_combo",
         )
-    with sc_top2:
-        st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
-        if st.button("🔄 Refresh All Tabs", key="btn_refresh_summary"):
+    with ctrl_c2:
+        relay_lookback_days = st.selectbox(
+            "Relay Lookback",
+            options=[5, 10, 15, 20, 30],
+            index=1,
+            format_func=lambda x: f"Relay Window: {x}D",
+            label_visibility="collapsed",
+            key="summary_relay_lookback",
+        )
+    with ctrl_c3:
+        if st.button("🔄 Refresh Hub", use_container_width=True, key="btn_refresh_summary"):
             st.cache_data.clear()
             st.session_state.watchlist = load_watchlist_synced()
             st.session_state.notes = load_notes_synced()
@@ -1426,123 +1812,322 @@ with tab_summary:
         if not unified_df.empty
         else pd.DataFrame(columns=unified_df.columns)
     )
+
+    # Filter prior history within the selected lookback trading dates for Stage Relay detection
+    all_prior_dates = sorted(
+        unified_df.loc[unified_df["Date"] < selected_summary_date, "Date"].dropna().unique().tolist(),
+        reverse=True,
+    ) if not unified_df.empty else []
+    active_prior_dates = set(all_prior_dates[: int(relay_lookback_days)])
     prior_unified = (
-        unified_df[unified_df["Date"] < selected_summary_date].copy()
-        if not unified_df.empty
+        unified_df[unified_df["Date"].isin(active_prior_dates)].copy()
+        if not unified_df.empty and active_prior_dates
         else pd.DataFrame(columns=unified_df.columns)
     )
 
-    if day_unified.empty:
-        st.info(
-            f"No signals recorded on **{selected_summary_date}** across Signals, Live Stream, or Institutional Swing. "
-            "Select another date above to inspect historical confluence."
+    # Compute per-stock today's ranks & confluence status
+    wl_set_upper = {str(s).strip().upper() for s in st.session_state.watchlist}
+    sym_today_ranks: dict[str, list[int]] = {}
+    sym_today_cats: dict[str, list[str]] = {}
+    for sym, grp in day_unified.groupby("Symbol"):
+        rks = sorted({int(r) for r in grp["Rank"].dropna().tolist()})
+        if rks:
+            sym_today_ranks[sym] = rks
+        sym_today_cats[sym] = sorted(grp["Category"].unique().tolist())
+
+    multi_screener_syms = {s for s, rks in sym_today_ranks.items() if len(rks) >= 2}
+    tier1_active_syms = {
+        s for s, rks in sym_today_ranks.items() if any(r in {1, 2, 3, 4} for r in rks)
+    }
+
+    # 1. Build Same-Day Multi-Screener Confluence Matrix
+    confluence_records: list[dict] = []
+    for sym, rks in sym_today_ranks.items():
+        if len(rks) < 2:
+            continue
+        confs = sorted([RANK_META_BY_NUM[r]["confidence"] for r in rks], reverse=True)
+        combined_edge = min(99, confs[0] + 2 * (len(confs) - 1))
+        confluence_records.append({
+            "sym": sym,
+            "ranks": rks,
+            "count": len(rks),
+            "combined_edge": combined_edge,
+            "best_rank": min(rks),
+        })
+    confluence_records.sort(
+        key=lambda x: (x["combined_edge"], x["count"], -x["best_rank"], x["sym"]),
+        reverse=True,
+    )
+
+    # 2. Build Multi-Day Logical Stage Progression & Continuation Relays
+    relay_records: list[dict] = []
+    for sym, today_rks in sym_today_ranks.items():
+        p_grp = prior_unified[prior_unified["Symbol"] == sym]
+        if p_grp.empty:
+            continue
+        p_grp_valid = p_grp.dropna(subset=["Rank"]).copy()
+        if p_grp_valid.empty:
+            continue
+
+        p_grp_valid["Stage"] = p_grp_valid["Rank"].apply(
+            lambda r: RANK_META_BY_NUM[int(r)]["stage"]
         )
-    else:
-        prior_dates_sorted = sorted(prior_unified["Date"].unique().tolist(), reverse=True)
-        prev_day_str = prior_dates_sorted[0] if prior_dates_sorted else None
+        p_grp_valid = p_grp_valid.sort_values(by=["Stage", "Date"], ascending=[True, False])
+        best_prior_row = p_grp_valid.iloc[0]
+        prior_rank = int(best_prior_row["Rank"])
+        prior_date = str(best_prior_row["Date"])
+        prior_stage = int(best_prior_row["Stage"])
 
-        conf_rows: list[dict] = []
-        for sym, grp in day_unified.groupby("Symbol"):
-            cats = sorted(grp["Category"].unique().tolist())
-            srcs = sorted(grp["Source"].unique().tolist())
-            if len(cats) >= 2 or len(srcs) >= 2:
-                latest_ltp = grp.loc[grp["LTP"] > 0, "LTP"]
-                conf_rows.append({
-                    "Symbol": _build_tv_link(sym),
-                    "Categories_Count": len(cats),
-                    "Sources_Count": len(srcs),
-                    "Sources": ", ".join(srcs),
-                    "Categories": ", ".join(cats),
-                    "Total_Hits": int(len(grp)),
-                    "LTP": float(latest_ltp.iloc[-1]) if not latest_ltp.empty else 0.0,
-                })
+        best_today_rank = min(today_rks)
+        today_stage = RANK_META_BY_NUM[best_today_rank]["stage"]
 
-        cont_rows: list[dict] = []
-        today_syms = sorted(day_unified["Symbol"].unique().tolist())
-        for sym in today_syms:
-            p_grp = prior_unified[prior_unified["Symbol"] == sym]
-            if p_grp.empty:
-                continue
-            p_dates = sorted(p_grp["Date"].unique().tolist(), reverse=True)
-            t_grp = day_unified[day_unified["Symbol"] == sym]
-            t_cats = sorted(t_grp["Category"].unique().tolist())
-            p_cats = sorted(p_grp["Category"].unique().tolist())
-            is_prev_day = bool(prev_day_str and prev_day_str in p_dates)
-            latest_ltp = t_grp.loc[t_grp["LTP"] > 0, "LTP"]
-            cont_rows.append({
-                "Symbol": _build_tv_link(sym),
-                "Continuation": "Prev Day + Today" if is_prev_day else "Multi-Day Repeat",
-                "Prior_Days": int(len(p_dates)),
-                "Last_Seen_Before": p_dates[0],
-                "Today_Categories": ", ".join(t_cats),
-                "Prior_Categories": ", ".join(p_cats[:5]),
-                "LTP": float(latest_ltp.iloc[-1]) if not latest_ltp.empty else 0.0,
-            })
+        try:
+            d_gap = (
+                datetime.strptime(selected_summary_date, "%Y-%m-%d").date()
+                - datetime.strptime(prior_date, "%Y-%m-%d").date()
+            ).days
+        except Exception:
+            d_gap = 1
 
-        c_left, c_right = st.columns(2, gap="medium")
-        with c_left:
-            st.markdown(f"#### 🔀 Cross-Category Confluence ({len(conf_rows)})")
-            if not conf_rows:
-                st.caption("No symbol repeated across multiple categories/tabs on this date.")
+        if today_stage > prior_stage:
+            relay_type = f"S{prior_stage} -> S{today_stage} UPGRADE"
+            priority_key = 3
+        elif best_today_rank < prior_rank:
+            relay_type = f"#{prior_rank} -> #{best_today_rank} UPGRADE"
+            priority_key = 2
+        else:
+            relay_type = "MULTI-DAY HOLD"
+            priority_key = 1
+
+        relay_records.append({
+            "sym": sym,
+            "prior_rank": prior_rank,
+            "prior_date": prior_date,
+            "today_rank": best_today_rank,
+            "days_gap": max(1, d_gap),
+            "relay_type": relay_type,
+            "priority": priority_key,
+            "today_conf": RANK_META_BY_NUM[best_today_rank]["confidence"],
+        })
+
+    relay_records.sort(
+        key=lambda x: (x["priority"], x["today_conf"], -x["days_gap"], x["sym"]),
+        reverse=True,
+    )
+
+    with ctrl_c4:
+        st.markdown(
+            f"""
+            <div class="hnr-kpi-bar">
+              <div class="hnr-kpi-group">
+                <span class="hnr-kpi-item">📅 <b>{html.escape(selected_summary_date)}</b></span>
+                <span class="hnr-kpi-item">Active Stocks: <span class="hnr-kpi-num">{len(sym_today_ranks)}</span></span>
+                <span class="hnr-kpi-item">Tier-1 (90-94%): <span class="hnr-kpi-green">{len(tier1_active_syms)}</span></span>
+                <span class="hnr-kpi-item">⚡ Multi-Screener Confluence: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
+                <span class="hnr-kpi-item">🔁 Stage Relays ({relay_lookback_days}D): <span class="hnr-kpi-num">{len(relay_records)}</span></span>
+              </div>
+              <div style="font-size:0.68rem;color:#cbd5e1;">
+                <span style="background:#fef9c3;color:#854d0e;padding:1px 5px;border-radius:3px;font-weight:700;border:1px solid #eab308;">Gold Chip</span> = 2+ Screeners Today
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # Main Single-Screen 2-Column Layout (Fits in 1 viewport without page scrolling)
+    left_col, right_col = st.columns([1.35, 1.0], gap="small")
+
+    # --------------------------------------------------------------------------
+    # LEFT PANEL: DEFINITIVE POWER RANKING OF ALL 9 INSTITUTIONAL SCREENERS
+    # --------------------------------------------------------------------------
+    with left_col:
+        rank_rows_html: list[str] = []
+        for item in DEFINITIVE_POWER_RANKING:
+            rk = item["rank"]
+            matching_syms: list[tuple[str, str]] = []
+
+            if rk == 2 and not df_inst_all.empty:
+                inst_day = df_inst_all[df_inst_all["Date"] == selected_summary_date].copy()
+                if not inst_day.empty:
+                    for _, ir in inst_day.iterrows():
+                        s_clean = str(ir.get("_Clean_Symbol", "")).strip().upper()
+                        t_lbl = str(ir.get("Tier", "")).strip().upper()
+                        if s_clean and t_lbl != "T6":
+                            matching_syms.append((s_clean, t_lbl))
             else:
-                conf_df = (
-                    pd.DataFrame(conf_rows)
-                    .sort_values(
-                        by=["Sources_Count", "Categories_Count", "Total_Hits"],
-                        ascending=[False, False, False],
-                    )
-                    .reset_index(drop=True)
-                )
-                st.dataframe(
-                    conf_df,
-                    column_config={
-                        "Symbol": st.column_config.LinkColumn(
-                            "Symbol",
-                            display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
-                        ),
-                        "Categories_Count": st.column_config.NumberColumn("Cats", format="%d"),
-                        "Sources_Count": st.column_config.NumberColumn("Tabs", format="%d"),
-                        "Sources": st.column_config.TextColumn("Tabs Hit"),
-                        "Categories": st.column_config.TextColumn("Categories"),
-                        "Total_Hits": st.column_config.NumberColumn("Hits", format="%d"),
-                        "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
-                    },
-                    hide_index=True,
-                    use_container_width=True,
-                    height=520,
-                )
+                sub = day_unified[day_unified["Rank"] == rk]
+                for s_clean in sorted(sub["Symbol"].unique().tolist()):
+                    matching_syms.append((s_clean, ""))
 
-        with c_right:
-            st.markdown(f"#### 🔁 Continuation from Previous Days ({len(cont_rows)})")
-            if not cont_rows:
-                st.caption("No symbols from today appeared on previous trading days.")
-            else:
-                cont_df = (
-                    pd.DataFrame(cont_rows)
-                    .sort_values(
-                        by=["Prior_Days", "Last_Seen_Before"],
-                        ascending=[False, False],
+            seen_s = set()
+            dedup_syms: list[tuple[str, str]] = []
+            for s_clean, suffix in matching_syms:
+                if s_clean not in seen_s:
+                    seen_s.add(s_clean)
+                    dedup_syms.append((s_clean, suffix))
+
+            dedup_syms.sort(
+                key=lambda pair: (
+                    0 if pair[0] in multi_screener_syms else 1,
+                    pair[1] if pair[1] else "ZZ",
+                    pair[0],
+                )
+            )
+
+            if dedup_syms:
+                chips_html = "".join(
+                    _render_tv_stock_chip(
+                        s_clean,
+                        is_confluence=(s_clean in multi_screener_syms),
+                        is_watchlist=(s_clean in wl_set_upper),
+                        badge_suffix=suffix,
+                        tooltip=f"{s_clean} | Today: {', '.join(sym_today_cats.get(s_clean, []))}",
                     )
-                    .reset_index(drop=True)
+                    for s_clean, suffix in dedup_syms
                 )
-                st.dataframe(
-                    cont_df,
-                    column_config={
-                        "Symbol": st.column_config.LinkColumn(
-                            "Symbol",
-                            display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
-                        ),
-                        "Continuation": st.column_config.TextColumn("Status"),
-                        "Prior_Days": st.column_config.NumberColumn("Prior Days", format="%d"),
-                        "Last_Seen_Before": st.column_config.TextColumn("Last Seen"),
-                        "Today_Categories": st.column_config.TextColumn("Today's Categories"),
-                        "Prior_Categories": st.column_config.TextColumn("Prior Categories"),
-                        "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
-                    },
-                    hide_index=True,
-                    use_container_width=True,
-                    height=520,
+            else:
+                chips_html = "<span style='color:#94a3b8;font-size:0.68rem;font-style:italic;'>No triggers on this date</span>"
+
+            rank_rows_html.append(
+                f"<tr>"
+                f"<td style='width:54px;'><span class='hnr-rank-badge {item['tier_cls']}'>#{rk} {item['tier'][-2:]}</span></td>"
+                f"<td style='width:165px;'>"
+                f"<div style='font-weight:700;color:#0f172a;font-size:0.74rem;'>{html.escape(item['name'])}</div>"
+                f"<div style='font-size:0.63rem;color:#64748b;'>{html.escape(item['stage_name'])}</div>"
+                f"</td>"
+                f"<td style='width:48px;'><span class='hnr-conf-pill'>{item['confidence']}%</span></td>"
+                f"<td style='width:34px;text-align:center;font-weight:700;color:#0369a1;'>{len(dedup_syms)}</td>"
+                f"<td>{chips_html}</td>"
+                f"</tr>"
+            )
+
+        st.markdown(
+            f"""
+            <div class="hnr-panel-card">
+              <div class="hnr-panel-hdr">
+                <span>🏆 Definitive Power Ranking of All 9 Institutional Screeners (Live-Trade Edge)</span>
+                <span class="hnr-panel-sub">Click any stock to open TradingView Chart ↗</span>
+              </div>
+              <table class="hnr-rank-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Screener &amp; Stage Role</th>
+                    <th>Edge</th>
+                    <th style="text-align:center;">Cnt</th>
+                    <th>Active Stocks on {html.escape(selected_summary_date)} (TradingView Hyperlinks)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {''.join(rank_rows_html)}
+                </tbody>
+              </table>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+    # --------------------------------------------------------------------------
+    # RIGHT PANEL: SAME-DAY CONFLUENCE MATRIX (TOP) + MULTI-DAY STAGE RELAYS (BOTTOM)
+    # --------------------------------------------------------------------------
+    with right_col:
+        if confluence_records:
+            conf_trs: list[str] = []
+            for rec in confluence_records:
+                sym = rec["sym"]
+                chip = _render_tv_stock_chip(
+                    sym,
+                    is_confluence=True,
+                    is_watchlist=(sym in wl_set_upper),
+                    tooltip=f"Triggered in {rec['count']} screeners today",
                 )
+                tags_html = "".join(
+                    f"<span class='hnr-mini-tag {RANK_META_BY_NUM[r]['tag_cls']}'>{html.escape(RANK_META_BY_NUM[r]['short_label'])}</span>"
+                    for r in rec["ranks"]
+                )
+                conf_trs.append(
+                    f"<tr>"
+                    f"<td style='width:110px;'>{chip}</td>"
+                    f"<td style='width:68px;'><span class='hnr-rank-badge hnr-t1-badge'>{rec['combined_edge']}% ({rec['count']}x)</span></td>"
+                    f"<td>{tags_html}</td>"
+                    f"</tr>"
+                )
+            conf_body_html = (
+                "<div class='hnr-scroll-box'><table class='hnr-rank-table'>"
+                "<thead><tr><th>Stock</th><th>Synergy</th><th>Confirming Screeners Hit Today</th></tr></thead>"
+                f"<tbody>{''.join(conf_trs)}</tbody></table></div>"
+            )
+        else:
+            conf_body_html = (
+                "<div style='padding:0.55rem 0.2rem;color:#64748b;font-size:0.74rem;'>"
+                "No stock triggered in 2+ distinct ranked screeners on this date."
+                "</div>"
+            )
+
+        st.markdown(
+            f"""
+            <div class="hnr-panel-card" style="margin-bottom:0.35rem;">
+              <div class="hnr-panel-hdr">
+                <span>⚡ Same-Day Multi-Screener Confluence ({len(confluence_records)})</span>
+                <span class="hnr-panel-sub">2+ Engines Confirming Today</span>
+              </div>
+              {conf_body_html}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if relay_records:
+            relay_trs: list[str] = []
+            for r_item in relay_records:
+                sym = r_item["sym"]
+                p_meta = RANK_META_BY_NUM[r_item["prior_rank"]]
+                t_meta = RANK_META_BY_NUM[r_item["today_rank"]]
+                chip = _render_tv_stock_chip(
+                    sym,
+                    is_confluence=(sym in multi_screener_syms),
+                    is_watchlist=(sym in wl_set_upper),
+                    tooltip=f"Prior: {p_meta['name']} on {r_item['prior_date']} -> Today: {t_meta['name']}",
+                )
+                is_upgrade = r_item["priority"] >= 2
+                badge_cls = "hnr-t1-badge" if is_upgrade else "hnr-t2-badge"
+                flow_html = (
+                    f"<span class='hnr-mini-tag {p_meta['tag_cls']}'>{html.escape(p_meta['short_label'])}</span>"
+                    f"<span style='color:#64748b;font-size:0.63rem;'>({r_item['prior_date'][5:]})</span>"
+                    f"<span class='hnr-relay-arrow'>➔</span>"
+                    f"<span class='hnr-mini-tag {t_meta['tag_cls']}'>{html.escape(t_meta['short_label'])}</span>"
+                )
+                relay_trs.append(
+                    f"<tr>"
+                    f"<td style='width:110px;'>{chip}</td>"
+                    f"<td style='width:105px;'><span class='hnr-rank-badge {badge_cls}'>{html.escape(r_item['relay_type'])}</span></td>"
+                    f"<td><div class='hnr-relay-flow'>{flow_html}</div></td>"
+                    f"</tr>"
+                )
+            relay_body_html = (
+                "<div class='hnr-scroll-box'><table class='hnr-rank-table'>"
+                "<thead><tr><th>Stock</th><th>Progression</th><th>Prior Stage ➔ Today's Trigger</th></tr></thead>"
+                f"<tbody>{''.join(relay_trs)}</tbody></table></div>"
+            )
+        else:
+            relay_body_html = (
+                "<div style='padding:0.55rem 0.2rem;color:#64748b;font-size:0.74rem;'>"
+                f"No multi-day stage relays found within the prior {relay_lookback_days} trading sessions."
+                "</div>"
+            )
+
+        st.markdown(
+            f"""
+            <div class="hnr-panel-card">
+              <div class="hnr-panel-hdr">
+                <span>🔁 Multi-Day Stage Progression &amp; Relays ({len(relay_records)})</span>
+                <span class="hnr-panel-sub">Stage 1 (Oversold) ➔ Stage 2 (Momentum) ➔ Stage 3/4 (Coil/BO)</span>
+              </div>
+              {relay_body_html}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 # ==============================================================================
 # TAB 2: LIVE STREAM (DEFAULT: TODAY'S DATE ONLY & "MACD" CATEGORY ONLY)
