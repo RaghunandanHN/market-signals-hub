@@ -44,6 +44,17 @@ st.markdown(
         margin: 0 !important;
         padding: 0 !important;
       }
+      div[data-testid="stTextInput"]:has(input[aria-label="hnr_wl_bridge"]) {
+        position: fixed !important;
+        left: -9999px !important;
+        top: -9999px !important;
+        width: 1px !important;
+        height: 1px !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
       h2 {
         margin-top: 0 !important;
         margin-bottom: 0.1rem !important;
@@ -679,6 +690,16 @@ def toggle_watchlist_symbol(sym: str) -> None:
     else:
         st.session_state.watchlist = list(dict.fromkeys(current + [clean_sym]))
     save_watchlist_synced(st.session_state.watchlist)
+
+
+def _handle_wl_bridge_change() -> None:
+    raw = str(st.session_state.get("hnr_wl_bridge_input", "")).strip()
+    if not raw:
+        return
+    sym = raw.split("|", 1)[0].strip().upper()
+    if sym:
+        toggle_watchlist_symbol(sym)
+    st.session_state["hnr_wl_bridge_input"] = ""
 
 
 def load_notes_synced() -> dict[str, str]:
@@ -1571,13 +1592,13 @@ def _render_tv_stock_chip(
     chk_cls = "hnr-wl-round-btn is-checked" if is_watchlist else "hnr-wl-round-btn"
     chk_glyph = "●" if is_watchlist else "○"
     chk_title = "Remove from Watchlist" if is_watchlist else "Add to Watchlist"
-    wl_href = f"?wl_toggle={html.escape(clean_sym, quote=True)}"
+    wl_hash = f"#wl:{html.escape(clean_sym, quote=True)}"
 
     return (
         f'<span class="{cls_str}"{title_attr}>'
         f'<a class="hnr-stock-chip-link" href="{html.escape(tv_url, quote=True)}" '
         f'target="_blank" rel="noopener noreferrer">{html.escape(clean_sym)}{suffix_html}</a>'
-        f'<a class="{chk_cls}" href="{wl_href}" target="_self" '
+        f'<a class="{chk_cls}" href="{wl_hash}" '
         f'title="{chk_title}" aria-label="{chk_title} {html.escape(clean_sym)}">{chk_glyph}</a>'
         f"</span>"
     )
@@ -1666,14 +1687,6 @@ def _build_unified_events(
 if "watchlist" not in st.session_state:
     st.session_state.watchlist = load_watchlist_synced()
 
-# Handle round watchlist checkbox toggle from Summary stock chips (zero-JS anchor link)
-_wl_toggle_raw = str(st.query_params.get("wl_toggle", "")).strip().upper()
-if _wl_toggle_raw:
-    toggle_watchlist_symbol(_wl_toggle_raw)
-    if "wl_toggle" in st.query_params:
-        del st.query_params["wl_toggle"]
-    st.rerun()
-
 if "notes" not in st.session_state:
     st.session_state.notes = load_notes_synced()
 
@@ -1692,14 +1705,62 @@ df_inst_all, inst_sheet_err = load_sector_quant()
 
 st.markdown("## 📊 Market Signals Hub")
 
-# Full-row hover overlay tracker for Glide grids
+# Hidden WebSocket bridge for zero-reload round Watchlist checkboxes
+st.text_input(
+    "hnr_wl_bridge",
+    value="",
+    key="hnr_wl_bridge_input",
+    label_visibility="collapsed",
+    on_change=_handle_wl_bridge_change,
+)
+
+# Full-row hover overlay tracker + zero-reload Watchlist chip click bridge
 st.components.v1.html(
     """
     <script>
     (function() {
       const parentWin = window.parent;
       const parentDoc = parentWin.document;
-      if (!parentDoc || parentWin.__hnrRowHoverInstalled) return;
+      if (!parentDoc) return;
+
+      if (!parentWin.__hnrWlBridgeInstalled) {
+        parentWin.__hnrWlBridgeInstalled = true;
+        parentDoc.addEventListener("click", function(e) {
+          const link = e.target && e.target.closest ? e.target.closest('a.hnr-wl-round-btn[href^="#wl:"]') : null;
+          if (!link) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const href = link.getAttribute("href") || "";
+          const sym = href.slice(4).trim().toUpperCase();
+          if (!sym) return;
+
+          // Instant optimistic UI flip across all chips for this symbol
+          const willCheck = !link.classList.contains("is-checked");
+          parentDoc.querySelectorAll('a.hnr-wl-round-btn[href="#wl:' + sym + '"]').forEach(function(el) {
+            el.classList.toggle("is-checked", willCheck);
+            el.textContent = willCheck ? "●" : "○";
+            const chip = el.closest(".hnr-stock-chip");
+            if (chip) chip.classList.toggle("hnr-stock-chip-wl", willCheck);
+          });
+
+          // Push symbol to hidden Streamlit text_input over WebSocket (no full page reload)
+          const inp = parentDoc.querySelector('input[aria-label="hnr_wl_bridge"]');
+          if (inp) {
+            const setter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, "value").set;
+            setter.call(inp, sym + "|" + Date.now());
+            inp.dispatchEvent(new Event("input", { bubbles: true }));
+            inp.dispatchEvent(new KeyboardEvent("keydown", {
+              key: "Enter",
+              code: "Enter",
+              keyCode: 13,
+              which: 13,
+              bubbles: true
+            }));
+          }
+        }, true);
+      }
+
+      if (parentWin.__hnrRowHoverInstalled) return;
       parentWin.__hnrRowHoverInstalled = true;
 
       let overlay = parentDoc.getElementById("hnr-grid-row-hover-overlay");
