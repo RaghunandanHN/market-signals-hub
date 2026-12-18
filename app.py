@@ -359,7 +359,8 @@ st.markdown(
         border-radius: 9999px;
         border: 1.5px solid #0284c7;
         background: #ffffff;
-        color: #0284c7;
+        color: #0284c7 !important;
+        text-decoration: none !important;
         font-size: 0.56rem;
         line-height: 1;
         cursor: pointer;
@@ -369,16 +370,16 @@ st.markdown(
       .hnr-wl-round-btn.is-checked {
         background: #16a34a;
         border-color: #15803d;
-        color: #ffffff;
+        color: #ffffff !important;
       }
       .hnr-stock-chip-conf .hnr-wl-round-btn {
         border-color: #a16207;
-        color: #854d0e;
+        color: #854d0e !important;
       }
       .hnr-stock-chip-conf .hnr-wl-round-btn.is-checked {
         background: #16a34a;
         border-color: #15803d;
-        color: #ffffff;
+        color: #ffffff !important;
       }
       .hnr-mini-tag {
         display: inline-block;
@@ -1570,13 +1571,14 @@ def _render_tv_stock_chip(
     chk_cls = "hnr-wl-round-btn is-checked" if is_watchlist else "hnr-wl-round-btn"
     chk_glyph = "●" if is_watchlist else "○"
     chk_title = "Remove from Watchlist" if is_watchlist else "Add to Watchlist"
+    wl_href = f"?wl_toggle={html.escape(clean_sym, quote=True)}"
 
     return (
         f'<span class="{cls_str}"{title_attr}>'
         f'<a class="hnr-stock-chip-link" href="{html.escape(tv_url, quote=True)}" '
         f'target="_blank" rel="noopener noreferrer">{html.escape(clean_sym)}{suffix_html}</a>'
-        f'<button type="button" class="{chk_cls}" data-wl-sym="{html.escape(clean_sym, quote=True)}" '
-        f'title="{chk_title}" aria-label="{chk_title} {html.escape(clean_sym)}">{chk_glyph}</button>'
+        f'<a class="{chk_cls}" href="{wl_href}" target="_self" '
+        f'title="{chk_title}" aria-label="{chk_title} {html.escape(clean_sym)}">{chk_glyph}</a>'
         f"</span>"
     )
 
@@ -1664,13 +1666,12 @@ def _build_unified_events(
 if "watchlist" not in st.session_state:
     st.session_state.watchlist = load_watchlist_synced()
 
-# Handle round watchlist checkbox toggle from Summary stock chips
+# Handle round watchlist checkbox toggle from Summary stock chips (zero-JS anchor link)
 _wl_toggle_raw = str(st.query_params.get("wl_toggle", "")).strip().upper()
 if _wl_toggle_raw:
     toggle_watchlist_symbol(_wl_toggle_raw)
-    for _qk in ("wl_toggle", "wl_nonce"):
-        if _qk in st.query_params:
-            del st.query_params[_qk]
+    if "wl_toggle" in st.query_params:
+        del st.query_params["wl_toggle"]
     st.rerun()
 
 if "notes" not in st.session_state:
@@ -1691,36 +1692,14 @@ df_inst_all, inst_sheet_err = load_sector_quant()
 
 st.markdown("## 📊 Market Signals Hub")
 
-# Full-row hover overlay tracker + delegated watchlist chip toggle
+# Full-row hover overlay tracker for Glide grids
 st.components.v1.html(
     """
     <script>
     (function() {
       const parentWin = window.parent;
       const parentDoc = parentWin.document;
-      if (!parentDoc) return;
-
-      if (!parentWin.__hnrWlDelegated) {
-        parentWin.__hnrWlDelegated = true;
-        parentDoc.addEventListener("click", function(e) {
-          const btn = e.target && e.target.closest ? e.target.closest(".hnr-wl-round-btn[data-wl-sym]") : null;
-          if (!btn) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const sym = btn.getAttribute("data-wl-sym");
-          if (!sym) return;
-          const url = new URL(parentWin.location.href);
-          url.searchParams.set("wl_toggle", sym);
-          url.searchParams.set("wl_nonce", String(Date.now()));
-          try {
-            parentWin.location.assign(url.toString());
-          } catch (_) {
-            window.location.assign(url.toString());
-          }
-        }, true);
-      }
-
-      if (parentWin.__hnrRowHoverInstalled) return;
+      if (!parentDoc || parentWin.__hnrRowHoverInstalled) return;
       parentWin.__hnrRowHoverInstalled = true;
 
       let overlay = parentDoc.getElementById("hnr-grid-row-hover-overlay");
