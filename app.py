@@ -993,7 +993,6 @@ def _normalize_sector_quant(raw_df: pd.DataFrame) -> pd.DataFrame:
     if sym_col not in {"Symbol"} and sym_col in df.columns:
         df = df.drop(columns=[sym_col])
 
-    # Derive normalized Date column for date-range filtering
     date_source_col = next(
         (
             c
@@ -1358,18 +1357,18 @@ st.components.v1.html(
 today_iso_str = datetime.now().strftime("%Y-%m-%d")
 today_date_obj = datetime.now().date()
 
-# Pre-create tabs in the exact requested order
+# Tab order: Summary (1st), Live Stream (2nd), Signals (3rd), Institutional Swing (4th), Watchlist (5th), Notes (6th)
 (
     tab_summary,
-    tab_signals,
     tab_live_stream,
+    tab_signals,
     tab_institutional,
     tab_watchlist,
     tab_notes,
 ) = st.tabs([
     "Summary",
-    f"Signals ({len(df_all)})",
     f"Live Stream ({len(df_live_all)})",
+    f"Signals ({len(df_all)})",
     f"Institutional Swing ({len(df_inst_all)})",
     f"Watchlist ({len(st.session_state.watchlist)})",
     f"Notes ({len(st.session_state.notes)})",
@@ -1444,7 +1443,6 @@ with tab_summary:
         prior_dates_sorted = sorted(prior_unified["Date"].unique().tolist(), reverse=True)
         prev_day_str = prior_dates_sorted[0] if prior_dates_sorted else None
 
-        # Cross-category confluence on the selected date
         conf_rows: list[dict] = []
         for sym, grp in day_unified.groupby("Symbol"):
             cats = sorted(grp["Category"].unique().tolist())
@@ -1461,7 +1459,6 @@ with tab_summary:
                     "LTP": float(latest_ltp.iloc[-1]) if not latest_ltp.empty else 0.0,
                 })
 
-        # Continuation from previous day / earlier days
         cont_rows: list[dict] = []
         today_syms = sorted(day_unified["Symbol"].unique().tolist())
         for sym in today_syms:
@@ -1514,7 +1511,7 @@ with tab_summary:
                     },
                     hide_index=True,
                     use_container_width=True,
-                    height=380,
+                    height=440,
                 )
 
         with c_right:
@@ -1546,34 +1543,287 @@ with tab_summary:
                     },
                     hide_index=True,
                     use_container_width=True,
-                    height=380,
+                    height=440,
                 )
 
-        # Breakdown by tab & category for selected date
-        st.markdown("#### 📊 Breakdown by Tab & Category")
-        breakdown_df = (
-            day_unified.groupby(["Source", "Category"], as_index=False)
-            .agg(
-                Alerts=("Symbol", "count"),
-                Unique_Symbols=("Symbol", "nunique"),
-            )
-            .sort_values(by=["Source", "Unique_Symbols"], ascending=[True, False])
+# ==============================================================================
+# TAB 2: LIVE STREAM (DEFAULT: TODAY'S DATE & "MACD" CATEGORY)
+# ==============================================================================
+with tab_live_stream:
+    if live_stream_err:
+        st.warning(live_stream_err)
+    elif df_live_all.empty:
+        st.info("No records found in the 'Signals' worksheet.")
+    else:
+        live_dates = sorted(
+            df_live_all["Date"].replace("", pd.NA).dropna().unique(), reverse=True
         )
-        st.dataframe(
-            breakdown_df,
-            column_config={
-                "Source": st.column_config.TextColumn("Tab / Source"),
-                "Category": st.column_config.TextColumn("Category / Strategy"),
-                "Alerts": st.column_config.NumberColumn("Alerts", format="%d"),
-                "Unique_Symbols": st.column_config.NumberColumn("Unique Stocks", format="%d"),
-            },
-            hide_index=True,
-            use_container_width=True,
-            height=280,
+        live_categories = sorted(
+            df_live_all["Category"].replace("", pd.NA).dropna().unique()
         )
 
+        date_options = ["All Dates"] + live_dates
+        default_live_date_idx = (
+            date_options.index(today_iso_str)
+            if today_iso_str in date_options
+            else 0
+        )
+
+        default_macd_cats = [
+            c for c in live_categories if "macd" in str(c).lower()
+        ]
+        if not default_macd_cats:
+            default_macd_cats = live_categories
+
+        f_col1, f_col2, f_col3 = st.columns([1.4, 2.6, 1.0])
+        with f_col1:
+            selected_live_date = st.selectbox(
+                "Filter by Date",
+                options=date_options,
+                index=default_live_date_idx,
+                key="live_stream_date_filter",
+            )
+        with f_col2:
+            selected_live_categories = st.multiselect(
+                "Filter by Category",
+                options=live_categories,
+                default=default_macd_cats,
+                key="live_stream_category_filter",
+            )
+        with f_col3:
+            st.markdown(
+                "<div style='height: 1.65rem;'></div>", unsafe_allow_html=True
+            )
+            if st.button(
+                "🔄 Sync Live Stream",
+                use_container_width=True,
+                key="btn_refresh_live_stream",
+            ):
+                st.cache_data.clear()
+                st.session_state.watchlist = load_watchlist_synced()
+                st.session_state.notes = load_notes_synced()
+                st.rerun()
+
+        df_live_view = df_live_all.copy()
+        if selected_live_date != "All Dates":
+            df_live_view = df_live_view[df_live_view["Date"] == selected_live_date]
+        if selected_live_categories:
+            df_live_view = df_live_view[
+                df_live_view["Category"].isin(selected_live_categories)
+            ]
+        else:
+            df_live_view = df_live_view.iloc[0:0]
+
+        sort_cols = [
+            c for c in ["Date", "Time", "Timestamp"] if c in df_live_view.columns
+        ]
+        if sort_cols and not df_live_view.empty:
+            df_live_view = df_live_view.sort_values(
+                by=sort_cols, ascending=[False] * len(sort_cols)
+            )
+
+        live_sym_names = (
+            df_live_view["Symbol"].apply(_extract_symbol_from_link)
+            if "Symbol" in df_live_view.columns and not df_live_view.empty
+            else pd.Series([], dtype=str)
+        )
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Unique Alerts Shown", len(df_live_view))
+        m2.metric(
+            "Unique Symbols",
+            int(live_sym_names.nunique()) if not live_sym_names.empty else 0,
+        )
+        m3.metric(
+            "Categories Shown",
+            int(df_live_view["Category"].nunique())
+            if not df_live_view.empty
+            else 0,
+        )
+
+        if df_live_view.empty:
+            st.info(
+                f"No live stream signals match Date **{selected_live_date}** and the selected Category filters."
+            )
+        else:
+            preferred_after_2nd = [
+                "Category",
+                "Day_Hits",
+                "Total_Hits",
+                "Time",
+                "Timestamp",
+                "Action",
+                "LTP",
+                "Close",
+                "Price",
+                "Pivot",
+                "Breakout",
+                "SL",
+                "Stop Loss",
+                "Risk_Pct",
+                "Risk (%)",
+                "Vol",
+                "Volume",
+                "Vol_Ratio",
+                "Vol_Ratio_20D",
+                "RVOL",
+                "RSI",
+                "RSI_14",
+                "Turnover",
+                "MCap",
+                "Mcap",
+            ]
+            lead_cols = [
+                c for c in ["Date", "Symbol"] if c in df_live_view.columns
+            ]
+            mid_cols = [
+                c
+                for c in preferred_after_2nd
+                if c in df_live_view.columns and c not in lead_cols
+            ]
+            tail_cols = [
+                c
+                for c in df_live_view.columns
+                if c not in lead_cols and c not in mid_cols
+            ]
+            display_live_df = df_live_view[
+                lead_cols + mid_cols + tail_cols
+            ].copy()
+
+            display_live_df["Watchlist"] = live_sym_names.isin(
+                st.session_state.watchlist
+            ).values
+            display_live_df["Note"] = live_sym_names.apply(
+                lambda s: bool(str(st.session_state.notes.get(s, "")).strip())
+            ).values
+
+            live_disabled_cols = [
+                c
+                for c in display_live_df.columns
+                if c not in {"Watchlist", "Note"}
+            ]
+
+            live_col_config = {
+                "Symbol": st.column_config.LinkColumn(
+                    "Symbol",
+                    display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
+                ),
+                "Day_Hits": st.column_config.NumberColumn(
+                    "Day Hits", format="%d"
+                ),
+                "Total_Hits": st.column_config.NumberColumn(
+                    "Total Hits", format="%d"
+                ),
+                "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
+                "Note": st.column_config.CheckboxColumn("Note"),
+            }
+            for col in display_live_df.columns:
+                cl = col.lower()
+                if col in {
+                    "Symbol",
+                    "Day_Hits",
+                    "Total_Hits",
+                    "Watchlist",
+                    "Note",
+                }:
+                    continue
+                elif any(
+                    k in cl
+                    for k in [
+                        "ltp",
+                        "price",
+                        "close",
+                        "pivot",
+                        "breakout",
+                        "sl",
+                        "stop",
+                    ]
+                ):
+                    if "pct" not in cl and "%" not in cl:
+                        live_col_config[col] = st.column_config.NumberColumn(
+                            col, format="₹%.2f"
+                        )
+                elif "turnover" in cl:
+                    live_col_config[col] = st.column_config.NumberColumn(
+                        col, format="₹%.1f Cr"
+                    )
+                elif "mcap" in cl or "market cap" in cl:
+                    live_col_config[col] = st.column_config.NumberColumn(
+                        col, format="₹%,.0f Cr"
+                    )
+                elif (
+                    "pct" in cl
+                    or "%" in cl
+                    or "change" in cl
+                    or "dist" in cl
+                ):
+                    live_col_config[col] = st.column_config.NumberColumn(
+                        col, format="%.2f%%"
+                    )
+                elif "rvol" in cl or "ratio" in cl or "mult" in cl:
+                    live_col_config[col] = st.column_config.NumberColumn(
+                        col, format="%.2fx"
+                    )
+                elif "rsi" in cl:
+                    live_col_config[col] = st.column_config.NumberColumn(
+                        col, format="%.1f"
+                    )
+                elif "vol" in cl:
+                    live_col_config[col] = st.column_config.NumberColumn(
+                        col, format="%,.0f"
+                    )
+
+            def _style_live_stream(df_in: pd.DataFrame):
+                def _row_styler(row):
+                    styles = pd.Series("", index=row.index)
+                    if "Category" in styles.index:
+                        styles["Category"] = (
+                            "background-color: #eef2ff; color: #1e3a8a; font-weight: 600;"
+                        )
+                    if "Action" in styles.index:
+                        act_txt = str(row.get("Action", "")).lower()
+                        if (
+                            "buy" in act_txt
+                            or "breakout" in act_txt
+                            or "ready" in act_txt
+                        ):
+                            styles["Action"] = (
+                                "background-color: #dcfce7; color: #15803d; font-weight: 600;"
+                            )
+                    return styles
+
+                return df_in.style.apply(_row_styler, axis=1)
+
+            edited_live_df = st.data_editor(
+                _style_live_stream(display_live_df),
+                column_config=live_col_config,
+                disabled=live_disabled_cols,
+                hide_index=True,
+                use_container_width=True,
+                height=580,
+                key="live_stream_data_editor",
+            )
+
+            updated_live_wl = list(st.session_state.watchlist)
+            live_wl_changed = False
+            for _, erow in edited_live_df.iterrows():
+                sym = _extract_symbol_from_link(erow.get("Symbol", ""))
+                if not sym:
+                    continue
+                checked_wl = bool(erow.get("Watchlist", False))
+                if checked_wl and sym not in updated_live_wl:
+                    updated_live_wl.append(sym)
+                    live_wl_changed = True
+                elif not checked_wl and sym in updated_live_wl:
+                    updated_live_wl.remove(sym)
+                    live_wl_changed = True
+
+            if live_wl_changed:
+                st.session_state.watchlist = updated_live_wl
+                save_watchlist_synced(st.session_state.watchlist)
+                st.rerun()
+
 # ==============================================================================
-# TAB 2: SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
+# TAB 3: SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
 # ==============================================================================
 with tab_signals:
     if not df_all.empty:
@@ -1846,270 +2096,6 @@ with tab_signals:
                 if b_close.button("Close Editor", key=f"close_inline_note_{chosen_note_sym}"):
                     st.session_state.editing_note_for = None
                     st.rerun()
-
-# ==============================================================================
-# TAB 3: LIVE STREAM
-# ==============================================================================
-with tab_live_stream:
-    if live_stream_err:
-        st.warning(live_stream_err)
-    elif df_live_all.empty:
-        st.info("No records found in the 'Signals' worksheet.")
-    else:
-        live_dates = sorted(
-            df_live_all["Date"].replace("", pd.NA).dropna().unique(), reverse=True
-        )
-        live_categories = sorted(
-            df_live_all["Category"].replace("", pd.NA).dropna().unique()
-        )
-
-        f_col1, f_col2, f_col3 = st.columns([1.4, 2.6, 1.0])
-        with f_col1:
-            date_options = ["All Dates"] + live_dates
-            selected_live_date = st.selectbox(
-                "Filter by Date",
-                options=date_options,
-                index=0,
-                key="live_stream_date_filter",
-            )
-        with f_col2:
-            selected_live_categories = st.multiselect(
-                "Filter by Category",
-                options=live_categories,
-                default=live_categories,
-                key="live_stream_category_filter",
-            )
-        with f_col3:
-            st.markdown(
-                "<div style='height: 1.65rem;'></div>", unsafe_allow_html=True
-            )
-            if st.button(
-                "🔄 Sync Live Stream",
-                use_container_width=True,
-                key="btn_refresh_live_stream",
-            ):
-                st.cache_data.clear()
-                st.session_state.watchlist = load_watchlist_synced()
-                st.session_state.notes = load_notes_synced()
-                st.rerun()
-
-        df_live_view = df_live_all.copy()
-        if selected_live_date != "All Dates":
-            df_live_view = df_live_view[df_live_view["Date"] == selected_live_date]
-        if selected_live_categories:
-            df_live_view = df_live_view[
-                df_live_view["Category"].isin(selected_live_categories)
-            ]
-        else:
-            df_live_view = df_live_view.iloc[0:0]
-
-        sort_cols = [
-            c for c in ["Date", "Time", "Timestamp"] if c in df_live_view.columns
-        ]
-        if sort_cols and not df_live_view.empty:
-            df_live_view = df_live_view.sort_values(
-                by=sort_cols, ascending=[False] * len(sort_cols)
-            )
-
-        live_sym_names = (
-            df_live_view["Symbol"].apply(_extract_symbol_from_link)
-            if "Symbol" in df_live_view.columns and not df_live_view.empty
-            else pd.Series([], dtype=str)
-        )
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Unique Alerts Shown", len(df_live_view))
-        m2.metric(
-            "Unique Symbols",
-            int(live_sym_names.nunique()) if not live_sym_names.empty else 0,
-        )
-        m3.metric(
-            "Categories Shown",
-            int(df_live_view["Category"].nunique())
-            if not df_live_view.empty
-            else 0,
-        )
-
-        if df_live_view.empty:
-            st.info(
-                "No live stream signals match the selected Date and Category filters."
-            )
-        else:
-            preferred_after_2nd = [
-                "Category",
-                "Day_Hits",
-                "Total_Hits",
-                "Time",
-                "Timestamp",
-                "Action",
-                "LTP",
-                "Close",
-                "Price",
-                "Pivot",
-                "Breakout",
-                "SL",
-                "Stop Loss",
-                "Risk_Pct",
-                "Risk (%)",
-                "Vol",
-                "Volume",
-                "Vol_Ratio",
-                "Vol_Ratio_20D",
-                "RVOL",
-                "RSI",
-                "RSI_14",
-                "Turnover",
-                "MCap",
-                "Mcap",
-            ]
-            lead_cols = [
-                c for c in ["Date", "Symbol"] if c in df_live_view.columns
-            ]
-            mid_cols = [
-                c
-                for c in preferred_after_2nd
-                if c in df_live_view.columns and c not in lead_cols
-            ]
-            tail_cols = [
-                c
-                for c in df_live_view.columns
-                if c not in lead_cols and c not in mid_cols
-            ]
-            display_live_df = df_live_view[
-                lead_cols + mid_cols + tail_cols
-            ].copy()
-
-            display_live_df["Watchlist"] = live_sym_names.isin(
-                st.session_state.watchlist
-            ).values
-            display_live_df["Note"] = live_sym_names.apply(
-                lambda s: bool(str(st.session_state.notes.get(s, "")).strip())
-            ).values
-
-            live_disabled_cols = [
-                c
-                for c in display_live_df.columns
-                if c not in {"Watchlist", "Note"}
-            ]
-
-            live_col_config = {
-                "Symbol": st.column_config.LinkColumn(
-                    "Symbol",
-                    display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*",
-                ),
-                "Day_Hits": st.column_config.NumberColumn(
-                    "Day Hits", format="%d"
-                ),
-                "Total_Hits": st.column_config.NumberColumn(
-                    "Total Hits", format="%d"
-                ),
-                "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
-                "Note": st.column_config.CheckboxColumn("Note"),
-            }
-            for col in display_live_df.columns:
-                cl = col.lower()
-                if col in {
-                    "Symbol",
-                    "Day_Hits",
-                    "Total_Hits",
-                    "Watchlist",
-                    "Note",
-                }:
-                    continue
-                elif any(
-                    k in cl
-                    for k in [
-                        "ltp",
-                        "price",
-                        "close",
-                        "pivot",
-                        "breakout",
-                        "sl",
-                        "stop",
-                    ]
-                ):
-                    if "pct" not in cl and "%" not in cl:
-                        live_col_config[col] = st.column_config.NumberColumn(
-                            col, format="₹%.2f"
-                        )
-                elif "turnover" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="₹%.1f Cr"
-                    )
-                elif "mcap" in cl or "market cap" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="₹%,.0f Cr"
-                    )
-                elif (
-                    "pct" in cl
-                    or "%" in cl
-                    or "change" in cl
-                    or "dist" in cl
-                ):
-                    live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="%.2f%%"
-                    )
-                elif "rvol" in cl or "ratio" in cl or "mult" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="%.2fx"
-                    )
-                elif "rsi" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="%.1f"
-                    )
-                elif "vol" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="%,.0f"
-                    )
-
-            def _style_live_stream(df_in: pd.DataFrame):
-                def _row_styler(row):
-                    styles = pd.Series("", index=row.index)
-                    if "Category" in styles.index:
-                        styles["Category"] = (
-                            "background-color: #eef2ff; color: #1e3a8a; font-weight: 600;"
-                        )
-                    if "Action" in styles.index:
-                        act_txt = str(row.get("Action", "")).lower()
-                        if (
-                            "buy" in act_txt
-                            or "breakout" in act_txt
-                            or "ready" in act_txt
-                        ):
-                            styles["Action"] = (
-                                "background-color: #dcfce7; color: #15803d; font-weight: 600;"
-                            )
-                    return styles
-
-                return df_in.style.apply(_row_styler, axis=1)
-
-            edited_live_df = st.data_editor(
-                _style_live_stream(display_live_df),
-                column_config=live_col_config,
-                disabled=live_disabled_cols,
-                hide_index=True,
-                use_container_width=True,
-                height=580,
-                key="live_stream_data_editor",
-            )
-
-            updated_live_wl = list(st.session_state.watchlist)
-            live_wl_changed = False
-            for _, erow in edited_live_df.iterrows():
-                sym = _extract_symbol_from_link(erow.get("Symbol", ""))
-                if not sym:
-                    continue
-                checked_wl = bool(erow.get("Watchlist", False))
-                if checked_wl and sym not in updated_live_wl:
-                    updated_live_wl.append(sym)
-                    live_wl_changed = True
-                elif not checked_wl and sym in updated_live_wl:
-                    updated_live_wl.remove(sym)
-                    live_wl_changed = True
-
-            if live_wl_changed:
-                st.session_state.watchlist = updated_live_wl
-                save_watchlist_synced(st.session_state.watchlist)
-                st.rerun()
 
 # ==============================================================================
 # TAB 4: INSTITUTIONAL SWING (FROM GOOGLE SHEET TAB "Sector_Quant")
