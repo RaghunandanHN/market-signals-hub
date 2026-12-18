@@ -20,44 +20,53 @@ st.set_page_config(
 st.markdown(
     """
     <style>
+      header[data-testid="stHeader"] {
+        display: none !important;
+        height: 0 !important;
+      }
+      div[data-testid="stToolbar"] {
+        display: none !important;
+      }
       .block-container {
-        padding-top: 1.5rem !important;
-        padding-bottom: 0.55rem !important;
-        padding-left: 1.0rem !important;
-        padding-right: 1.0rem !important;
+        padding-top: 0.35rem !important;
+        padding-bottom: 0.45rem !important;
+        padding-left: 0.9rem !important;
+        padding-right: 0.9rem !important;
         max-width: 100% !important;
       }
       div[data-testid="stVerticalBlock"] > div {
-        gap: 0.35rem !important;
+        gap: 0.25rem !important;
       }
-      div[data-testid="stMetric"] {
-        padding: 0.1rem 0.25rem !important;
-      }
-      div[data-testid="stMetricValue"] {
-        font-size: 1.55rem !important;
-        line-height: 1.15 !important;
-      }
-      div[data-testid="stMetricLabel"] {
-        font-size: 0.8rem !important;
+      iframe[height="0"] {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
       }
       h2 {
-        margin-top: 0.15rem !important;
-        margin-bottom: 0.15rem !important;
-        padding-top: 0.2rem !important;
-        font-size: 1.45rem !important;
+        margin-top: 0 !important;
+        margin-bottom: 0.1rem !important;
+        padding-top: 0 !important;
+        font-size: 1.35rem !important;
+        line-height: 1.2 !important;
       }
       h3 {
-        margin-top: 0.25rem !important;
+        margin-top: 0.1rem !important;
         margin-bottom: 0.1rem !important;
         font-size: 0.95rem !important;
       }
-      .stTabs [data-baseweb="tab-list"] {
-        gap: 0.6rem !important;
+      h4 {
+        margin-top: 0.15rem !important;
         margin-bottom: 0.1rem !important;
       }
+      .stTabs [data-baseweb="tab-list"] {
+        gap: 0.6rem !important;
+        margin-top: 0 !important;
+        margin-bottom: 0.15rem !important;
+      }
       .stTabs [data-baseweb="tab"] {
-        padding-top: 0.25rem !important;
-        padding-bottom: 0.25rem !important;
+        padding-top: 0.2rem !important;
+        padding-bottom: 0.2rem !important;
       }
       button[data-testid="stBaseButton-primary"],
       .stButton > button[kind="primary"] {
@@ -72,7 +81,7 @@ st.markdown(
         color: #ffffff !important;
       }
       div[role="tabpanel"] div[data-testid="stVerticalBlock"] > div {
-        gap: 0.22rem !important;
+        gap: 0.2rem !important;
       }
       div[role="tabpanel"] button[data-testid="stBaseButton-secondary"],
       div[role="tabpanel"] button[data-testid="stBaseButton-primary"],
@@ -1423,17 +1432,6 @@ with tab_summary:
         else pd.DataFrame(columns=unified_df.columns)
     )
 
-    sig_day_cnt = int((day_unified["Source"] == "Signals").sum()) if not day_unified.empty else 0
-    live_day_cnt = int((day_unified["Source"] == "Live Stream").sum()) if not day_unified.empty else 0
-    inst_day_cnt = int((day_unified["Source"] == "Institutional Swing").sum()) if not day_unified.empty else 0
-
-    km1, km2, km3, km4, km5 = st.columns(5)
-    km1.metric(f"Signals ({selected_summary_date})", sig_day_cnt)
-    km2.metric(f"Live Stream ({selected_summary_date})", live_day_cnt)
-    km3.metric(f"Institutional ({selected_summary_date})", inst_day_cnt)
-    km4.metric("Watchlist", len(st.session_state.watchlist))
-    km5.metric("Saved Notes", len(st.session_state.notes))
-
     if day_unified.empty:
         st.info(
             f"No signals recorded on **{selected_summary_date}** across Signals, Live Stream, or Institutional Swing. "
@@ -1511,7 +1509,7 @@ with tab_summary:
                     },
                     hide_index=True,
                     use_container_width=True,
-                    height=440,
+                    height=520,
                 )
 
         with c_right:
@@ -1543,7 +1541,7 @@ with tab_summary:
                     },
                     hide_index=True,
                     use_container_width=True,
-                    height=440,
+                    height=520,
                 )
 
 # ==============================================================================
@@ -1626,18 +1624,6 @@ with tab_live_stream:
             df_live_view["Symbol"].apply(_extract_symbol_from_link)
             if "Symbol" in df_live_view.columns and not df_live_view.empty
             else pd.Series([], dtype=str)
-        )
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Unique Alerts Shown", len(df_live_view))
-        m2.metric(
-            "Unique Symbols",
-            int(live_sym_names.nunique()) if not live_sym_names.empty else 0,
-        )
-        m3.metric(
-            "Categories Shown",
-            int(df_live_view["Category"].nunique())
-            if not df_live_view.empty
-            else 0,
         )
 
         if df_live_view.empty:
@@ -1799,7 +1785,7 @@ with tab_live_stream:
                 disabled=live_disabled_cols,
                 hide_index=True,
                 use_container_width=True,
-                height=580,
+                height=640,
                 key="live_stream_data_editor",
             )
 
@@ -2155,14 +2141,6 @@ with tab_institutional:
         if "Tier" in df_inst_view.columns and selected_inst_tiers:
             df_inst_view = df_inst_view[df_inst_view["Tier"].astype(str).isin(selected_inst_tiers)]
 
-        im1, im2, im3 = st.columns(3)
-        im1.metric("Stocks Shown", len(df_inst_view))
-        im2.metric(
-            "Unique Symbols",
-            int(df_inst_view["_Clean_Symbol"].nunique()) if not df_inst_view.empty else 0,
-        )
-        im3.metric("Date Window", f"{start_i.strftime('%Y-%m-%d')} → {end_i.strftime('%Y-%m-%d')}")
-
         if df_inst_view.empty:
             st.info(
                 f"No Institutional Swing rows found between **{start_i.strftime('%Y-%m-%d')}** and **{end_i.strftime('%Y-%m-%d')}**. Adjust the From / To date filters above."
@@ -2228,7 +2206,7 @@ with tab_institutional:
                 disabled=inst_disabled_cols,
                 hide_index=True,
                 use_container_width=True,
-                height=560,
+                height=620,
                 key="inst_swing_data_editor",
             )
 
