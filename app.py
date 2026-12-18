@@ -1545,7 +1545,7 @@ with tab_summary:
                 )
 
 # ==============================================================================
-# TAB 2: LIVE STREAM (DEFAULT: TODAY'S DATE & "MACD" CATEGORY)
+# TAB 2: LIVE STREAM (DEFAULT: TODAY'S DATE ONLY & "MACD" CATEGORY ONLY)
 # ==============================================================================
 with tab_live_stream:
     if live_stream_err:
@@ -1560,18 +1560,22 @@ with tab_live_stream:
             df_live_all["Category"].replace("", pd.NA).dropna().unique()
         )
 
-        date_options = ["All Dates"] + live_dates
-        default_live_date_idx = (
-            date_options.index(today_iso_str)
-            if today_iso_str in date_options
-            else 0
-        )
+        # Strictly default to today's date (if present in data; otherwise include today_iso_str option)
+        if today_iso_str in live_dates:
+            date_options = live_dates + ["All Dates"]
+            default_live_date_idx = date_options.index(today_iso_str)
+        else:
+            date_options = [today_iso_str] + live_dates + ["All Dates"]
+            default_live_date_idx = 0
 
+        # Strictly default to MACD only (no fallback to other categories)
         default_macd_cats = [
-            c for c in live_categories if "macd" in str(c).lower()
+            c for c in live_categories if str(c).strip().upper() == "MACD"
         ]
         if not default_macd_cats:
-            default_macd_cats = live_categories
+            default_macd_cats = [
+                c for c in live_categories if "macd" in str(c).lower()
+            ]
 
         f_col1, f_col2, f_col3 = st.columns([1.4, 2.6, 1.0])
         with f_col1:
@@ -1579,14 +1583,14 @@ with tab_live_stream:
                 "Filter by Date",
                 options=date_options,
                 index=default_live_date_idx,
-                key="live_stream_date_filter",
+                key="live_stream_date_filter_v2",
             )
         with f_col2:
             selected_live_categories = st.multiselect(
                 "Filter by Category",
                 options=live_categories,
                 default=default_macd_cats,
-                key="live_stream_category_filter",
+                key="live_stream_category_filter_v2",
             )
         with f_col3:
             st.markdown(
