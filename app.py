@@ -597,7 +597,7 @@ def _fetch_watchlist_from_sheet(
     records = ws.get_all_records()
     symbols: list[str] = []
     for rec in records:
-        sym = str(rec.get("Symbol", "")).strip()
+        sym = str(rec.get("Symbol", "")).strip().upper()
         if sym and sym not in symbols:
             symbols.append(sym)
     return symbols
@@ -621,7 +621,7 @@ def _fetch_notes_from_sheet(
     records = ws.get_all_records()
     notes_map: dict[str, str] = {}
     for rec in records:
-        sym = str(rec.get("Symbol", "")).strip()
+        sym = str(rec.get("Symbol", "")).strip().upper()
         note_val = str(rec.get("Note", "")).strip()
         if sym and note_val:
             notes_map[sym] = note_val
@@ -629,7 +629,7 @@ def _fetch_notes_from_sheet(
 
 
 def load_watchlist_synced() -> list[str]:
-    local_wl = load_json_store(WATCHLIST_FILE, [])
+    local_wl = [str(s).strip().upper() for s in load_json_store(WATCHLIST_FILE, []) if str(s).strip()]
     try:
         sheet_wl = _fetch_watchlist_from_sheet(
             GOOGLE_SHEET_NAME, GOOGLE_SHEET_ID, SERVICE_ACCOUNT_FILE
@@ -647,7 +647,7 @@ def load_watchlist_synced() -> list[str]:
 
 def save_watchlist_synced(watchlist_items: list[str]) -> None:
     clean_items = list(
-        dict.fromkeys([str(s).strip() for s in watchlist_items if str(s).strip()])
+        dict.fromkeys([str(s).strip().upper() for s in watchlist_items if str(s).strip()])
     )
     save_json_store(WATCHLIST_FILE, clean_items)
     try:
@@ -666,6 +666,18 @@ def save_watchlist_synced(watchlist_items: list[str]) -> None:
             _fetch_watchlist_from_sheet.clear()
     except Exception as exc:
         st.warning(f"Saved locally, but Google Sheets Watchlist sync failed: {exc}")
+
+
+def toggle_watchlist_symbol(sym: str) -> None:
+    clean_sym = str(sym or "").strip().upper()
+    if not clean_sym:
+        return
+    current = [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
+    if clean_sym in current:
+        st.session_state.watchlist = [s for s in current if s != clean_sym]
+    else:
+        st.session_state.watchlist = list(dict.fromkeys(current + [clean_sym]))
+    save_watchlist_synced(st.session_state.watchlist)
 
 
 def load_notes_synced() -> dict[str, str]:
@@ -687,7 +699,7 @@ def load_notes_synced() -> dict[str, str]:
 
 def save_notes_synced(notes_map: dict[str, str]) -> None:
     clean_notes = {
-        str(k).strip(): str(v).strip()
+        str(k).strip().upper(): str(v).strip()
         for k, v in notes_map.items()
         if str(k).strip() and str(v).strip()
     }
@@ -941,8 +953,8 @@ def _extract_symbol_from_link(val: str) -> str:
         for prefix in ["NSE%3A", "NSE:", "NSE%3a", "nse:"]:
             if tail.startswith(prefix):
                 tail = tail[len(prefix) :]
-        return tail.strip()
-    return s
+        return tail.strip().upper()
+    return s.upper()
 
 
 def _format_indian_number_str(num_str: str) -> str:
@@ -1558,19 +1570,13 @@ def _render_tv_stock_chip(
     chk_cls = "hnr-wl-round-btn is-checked" if is_watchlist else "hnr-wl-round-btn"
     chk_glyph = "●" if is_watchlist else "○"
     chk_title = "Remove from Watchlist" if is_watchlist else "Add to Watchlist"
-    sym_js = json.dumps(clean_sym)
 
     return (
         f'<span class="{cls_str}"{title_attr}>'
         f'<a class="hnr-stock-chip-link" href="{html.escape(tv_url, quote=True)}" '
         f'target="_blank" rel="noopener noreferrer">{html.escape(clean_sym)}{suffix_html}</a>'
-        f'<button type="button" class="{chk_cls}" title="{chk_title}" '
-        f'aria-label="{chk_title} {html.escape(clean_sym)}" '
-        f"onclick=\"event.preventDefault();event.stopPropagation();"
-        f"const p=window.parent;const u=new URL(p.location.href);"
-        f"u.searchParams.set('wl_toggle',{sym_js});"
-        f"u.searchParams.set('wl_nonce',String(Date.now()));"
-        f"p.location.replace(u.toString());\">{chk_glyph}</button>"
+        f'<button type="button" class="{chk_cls}" data-wl-sym="{html.escape(clean_sym, quote=True)}" '
+        f'title="{chk_title}" aria-label="{chk_title} {html.escape(clean_sym)}">{chk_glyph}</button>'
         f"</span>"
     )
 
@@ -1661,13 +1667,7 @@ if "watchlist" not in st.session_state:
 # Handle round watchlist checkbox toggle from Summary stock chips
 _wl_toggle_raw = str(st.query_params.get("wl_toggle", "")).strip().upper()
 if _wl_toggle_raw:
-    _wl_list = [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
-    if _wl_toggle_raw in _wl_list:
-        _wl_list = [s for s in _wl_list if s != _wl_toggle_raw]
-    else:
-        _wl_list.append(_wl_toggle_raw)
-    st.session_state.watchlist = list(dict.fromkeys(_wl_list))
-    save_watchlist_synced(st.session_state.watchlist)
+    toggle_watchlist_symbol(_wl_toggle_raw)
     for _qk in ("wl_toggle", "wl_nonce"):
         if _qk in st.query_params:
             del st.query_params[_qk]
@@ -1691,14 +1691,36 @@ df_inst_all, inst_sheet_err = load_sector_quant()
 
 st.markdown("## 📊 Market Signals Hub")
 
-# Full-row hover overlay tracker for Glide grids
+# Full-row hover overlay tracker + delegated watchlist chip toggle
 st.components.v1.html(
     """
     <script>
     (function() {
       const parentWin = window.parent;
       const parentDoc = parentWin.document;
-      if (!parentDoc || parentWin.__hnrRowHoverInstalled) return;
+      if (!parentDoc) return;
+
+      if (!parentWin.__hnrWlDelegated) {
+        parentWin.__hnrWlDelegated = true;
+        parentDoc.addEventListener("click", function(e) {
+          const btn = e.target && e.target.closest ? e.target.closest(".hnr-wl-round-btn[data-wl-sym]") : null;
+          if (!btn) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const sym = btn.getAttribute("data-wl-sym");
+          if (!sym) return;
+          const url = new URL(parentWin.location.href);
+          url.searchParams.set("wl_toggle", sym);
+          url.searchParams.set("wl_nonce", String(Date.now()));
+          try {
+            parentWin.location.assign(url.toString());
+          } catch (_) {
+            window.location.assign(url.toString());
+          }
+        }, true);
+      }
+
+      if (parentWin.__hnrRowHoverInstalled) return;
       parentWin.__hnrRowHoverInstalled = true;
 
       let overlay = parentDoc.getElementById("hnr-grid-row-hover-overlay");
@@ -1841,7 +1863,7 @@ with tab_summary:
         else 0
     )
 
-    ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4 = st.columns([1.15, 1.15, 0.85, 3.85], gap="small")
+    ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4, ctrl_c5 = st.columns([1.05, 1.05, 1.25, 0.8, 2.85], gap="small")
     with ctrl_c1:
         selected_summary_date = st.selectbox(
             "Session Date",
@@ -1859,12 +1881,6 @@ with tab_summary:
             label_visibility="collapsed",
             key="summary_relay_lookback",
         )
-    with ctrl_c3:
-        if st.button("🔄 Refresh Hub", use_container_width=True, key="btn_refresh_summary"):
-            st.cache_data.clear()
-            st.session_state.watchlist = load_watchlist_synced()
-            st.session_state.notes = load_notes_synced()
-            st.rerun()
 
     day_unified = (
         unified_df[unified_df["Date"] == selected_summary_date].copy()
@@ -1891,6 +1907,27 @@ with tab_summary:
         if rks:
             sym_today_ranks[sym] = rks
         sym_today_cats[sym] = sorted(grp["Category"].unique().tolist())
+
+    with ctrl_c3:
+        wl_options = [""] + sorted(set(sym_today_ranks.keys()) | wl_set_upper)
+        wl_pick = st.selectbox(
+            "Toggle Watchlist",
+            options=wl_options,
+            format_func=lambda s: "Toggle Watchlist..." if not s else f"{'● Remove' if s in wl_set_upper else '○ Add'} {s}",
+            label_visibility="collapsed",
+            key="summary_wl_quick_toggle",
+        )
+        if wl_pick:
+            toggle_watchlist_symbol(wl_pick)
+            st.session_state["summary_wl_quick_toggle"] = ""
+            st.rerun()
+
+    with ctrl_c4:
+        if st.button("🔄 Refresh", use_container_width=True, key="btn_refresh_summary"):
+            st.cache_data.clear()
+            st.session_state.watchlist = load_watchlist_synced()
+            st.session_state.notes = load_notes_synced()
+            st.rerun()
 
     multi_screener_syms = {s for s, rks in sym_today_ranks.items() if len(rks) >= 2}
     tier1_active_syms = {
@@ -1970,31 +2007,28 @@ with tab_summary:
         reverse=True,
     )
 
-    with ctrl_c4:
+    with ctrl_c5:
         st.markdown(
             f"""
             <div class="hnr-kpi-bar">
               <div class="hnr-kpi-group">
                 <span class="hnr-kpi-item">📅 <b>{html.escape(selected_summary_date)}</b></span>
-                <span class="hnr-kpi-item">Active Stocks: <span class="hnr-kpi-num">{len(sym_today_ranks)}</span></span>
-                <span class="hnr-kpi-item">Tier-1 (90-94%): <span class="hnr-kpi-green">{len(tier1_active_syms)}</span></span>
-                <span class="hnr-kpi-item">⚡ Multi-Screener Confluence: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
-                <span class="hnr-kpi-item">🔁 Stage Relays ({relay_lookback_days}D): <span class="hnr-kpi-num">{len(relay_records)}</span></span>
+                <span class="hnr-kpi-item">Active: <span class="hnr-kpi-num">{len(sym_today_ranks)}</span></span>
+                <span class="hnr-kpi-item">Tier-1: <span class="hnr-kpi-green">{len(tier1_active_syms)}</span></span>
+                <span class="hnr-kpi-item">⚡ Confluence: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
+                <span class="hnr-kpi-item">🔁 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
+                <span class="hnr-kpi-item">★ WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
               </div>
               <div style="font-size:0.68rem;color:#cbd5e1;">
-                <span style="background:#fef9c3;color:#854d0e;padding:1px 5px;border-radius:3px;font-weight:700;border:1px solid #eab308;">Gold Chip</span> = 2+ Screeners · <b>○/●</b> = Watchlist
+                <span style="background:#fef9c3;color:#854d0e;padding:1px 5px;border-radius:3px;font-weight:700;border:1px solid #eab308;">Gold</span> = 2+ · <b>○/●</b> = WL
               </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-    # Swapped 2-Column Layout: Left = Confluence + Relays | Right = Definitive Power Ranking
     left_col, right_col = st.columns([1.0, 1.35], gap="small")
 
-    # --------------------------------------------------------------------------
-    # LEFT PANEL: SAME-DAY CONFLUENCE MATRIX (TOP) + MULTI-DAY STAGE RELAYS (BOTTOM)
-    # --------------------------------------------------------------------------
     with left_col:
         if confluence_records:
             conf_trs: list[str] = []
@@ -2094,9 +2128,6 @@ with tab_summary:
             unsafe_allow_html=True,
         )
 
-    # --------------------------------------------------------------------------
-    # RIGHT PANEL: DEFINITIVE POWER RANKING OF ALL 9 INSTITUTIONAL SCREENERS
-    # --------------------------------------------------------------------------
     with right_col:
         rank_rows_html: list[str] = []
         for item in DEFINITIVE_POWER_RANKING:
@@ -2318,7 +2349,7 @@ with tab_live_stream:
             ].copy()
 
             display_live_df["Watchlist"] = live_sym_names.isin(
-                st.session_state.watchlist
+                {str(s).strip().upper() for s in st.session_state.watchlist}
             ).values
             display_live_df["Note"] = live_sym_names.apply(
                 lambda s: bool(str(st.session_state.notes.get(s, "")).strip())
@@ -2431,7 +2462,7 @@ with tab_live_stream:
                 key="live_stream_data_editor",
             )
 
-            updated_live_wl = list(st.session_state.watchlist)
+            updated_live_wl = [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
             live_wl_changed = False
             for _, erow in edited_live_df.iterrows():
                 sym = _extract_symbol_from_link(erow.get("Symbol", ""))
@@ -2442,11 +2473,11 @@ with tab_live_stream:
                     updated_live_wl.append(sym)
                     live_wl_changed = True
                 elif not checked_wl and sym in updated_live_wl:
-                    updated_live_wl.remove(sym)
+                    updated_live_wl = [s for s in updated_live_wl if s != sym]
                     live_wl_changed = True
 
             if live_wl_changed:
-                st.session_state.watchlist = updated_live_wl
+                st.session_state.watchlist = list(dict.fromkeys(updated_live_wl))
                 save_watchlist_synced(st.session_state.watchlist)
                 st.rerun()
 
@@ -2597,6 +2628,7 @@ with tab_signals:
         watchlist_only, min_r2 = False, 0.0
 
     df_view = df_all.copy()
+    wl_upper_set = {str(s).strip().upper() for s in st.session_state.watchlist}
     if not df_view.empty:
         if selected_dates:
             df_view = df_view[df_view["Date"].isin(selected_dates)]
@@ -2608,7 +2640,7 @@ with tab_signals:
             df_view = df_view.iloc[0:0]
         df_view = df_view[df_view["R2"] >= min_r2]
         if watchlist_only:
-            df_view = df_view[df_view["Symbol"].isin(st.session_state.watchlist)]
+            df_view = df_view[df_view["Symbol"].str.upper().isin(wl_upper_set)]
 
     if df_view.empty:
         st.info("No signals match the active filters.")
@@ -2618,9 +2650,9 @@ with tab_signals:
             .sort_values(by=["Date", "Hits", "R2"], ascending=[False, False, False])
             .copy()
         )
-        raw_symbols_order = table_df["Symbol"].tolist()
+        raw_symbols_order = [str(s).strip().upper() for s in table_df["Symbol"].tolist()]
         table_df["Symbol"] = [_build_tv_link(s) for s in raw_symbols_order]
-        table_df["Watchlist"] = [s in st.session_state.watchlist for s in raw_symbols_order]
+        table_df["Watchlist"] = [s in wl_upper_set for s in raw_symbols_order]
         table_df["Note"] = [bool(str(st.session_state.notes.get(s, "")).strip()) for s in raw_symbols_order]
 
         styled_table = style_signal_columns(table_df).format({
@@ -2655,7 +2687,7 @@ with tab_signals:
             key="signals_data_editor",
         )
 
-        updated_watchlist = list(st.session_state.watchlist)
+        updated_watchlist = [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
         watchlist_changed = False
         for _, erow in edited_df.iterrows():
             sym = _extract_symbol_from_link(erow["Symbol"])
@@ -2664,11 +2696,11 @@ with tab_signals:
                 updated_watchlist.append(sym)
                 watchlist_changed = True
             elif not checked_wl and sym in updated_watchlist:
-                updated_watchlist.remove(sym)
+                updated_watchlist = [s for s in updated_watchlist if s != sym]
                 watchlist_changed = True
 
         if watchlist_changed:
-            st.session_state.watchlist = updated_watchlist
+            st.session_state.watchlist = list(dict.fromkeys(updated_watchlist))
             save_watchlist_synced(st.session_state.watchlist)
             st.rerun()
 
@@ -2795,11 +2827,10 @@ with tab_institutional:
                 if c not in lead_inst and c != "_Clean_Symbol"
             ]
             display_inst_df = df_inst_view[lead_inst + tail_inst].copy()
-            clean_inst_syms = df_inst_view["_Clean_Symbol"].tolist()
+            clean_inst_syms = [str(s).strip().upper() for s in df_inst_view["_Clean_Symbol"].tolist()]
+            wl_upper_set = {str(s).strip().upper() for s in st.session_state.watchlist}
 
-            display_inst_df["Watchlist"] = [
-                s in st.session_state.watchlist for s in clean_inst_syms
-            ]
+            display_inst_df["Watchlist"] = [s in wl_upper_set for s in clean_inst_syms]
             display_inst_df["Note"] = [
                 bool(str(st.session_state.notes.get(s, "")).strip())
                 for s in clean_inst_syms
@@ -2852,7 +2883,7 @@ with tab_institutional:
                 key="inst_swing_data_editor",
             )
 
-            updated_inst_wl = list(st.session_state.watchlist)
+            updated_inst_wl = [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
             inst_wl_changed = False
             for _, irow in edited_inst_df.iterrows():
                 sym = _extract_symbol_from_link(irow.get("Symbol", ""))
@@ -2863,11 +2894,11 @@ with tab_institutional:
                     updated_inst_wl.append(sym)
                     inst_wl_changed = True
                 elif not checked_wl and sym in updated_inst_wl:
-                    updated_inst_wl.remove(sym)
+                    updated_inst_wl = [s for s in updated_inst_wl if s != sym]
                     inst_wl_changed = True
 
             if inst_wl_changed:
-                st.session_state.watchlist = updated_inst_wl
+                st.session_state.watchlist = list(dict.fromkeys(updated_inst_wl))
                 save_watchlist_synced(st.session_state.watchlist)
                 st.rerun()
 
@@ -2882,15 +2913,15 @@ with tab_watchlist:
             "Your watchlist is empty. Check Watchlist in Signals, Live Stream, or Institutional Swing to shortlist symbols."
         )
     else:
-        unique_wl_syms = list(dict.fromkeys(st.session_state.watchlist))
+        unique_wl_syms = list(dict.fromkeys([str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]))
         wl_set = set(unique_wl_syms)
 
         sig_by_sym: dict[str, pd.DataFrame] = {}
         if not df_all.empty and "Symbol" in df_all.columns:
-            sig_wl = df_all[df_all["Symbol"].isin(wl_set)].sort_values(
+            sig_wl = df_all[df_all["Symbol"].str.upper().isin(wl_set)].sort_values(
                 by=["Date", "Time"], ascending=[False, False]
             )
-            for s_key, grp in sig_wl.groupby("Symbol", sort=False):
+            for s_key, grp in sig_wl.groupby(sig_wl["Symbol"].str.upper(), sort=False):
                 sig_by_sym[str(s_key)] = grp
 
         live_by_sym: dict[str, pd.DataFrame] = {}
@@ -2995,12 +3026,10 @@ with tab_watchlist:
                             key=f"wl_delete_card_{wl_idx}_{sym}",
                             use_container_width=True,
                         ):
-                            if sym in st.session_state.watchlist:
-                                st.session_state.watchlist.remove(sym)
-                                save_watchlist_synced(st.session_state.watchlist)
-                                if st.session_state.wl_editing_note_for == sym:
-                                    st.session_state.wl_editing_note_for = None
-                                st.rerun()
+                            toggle_watchlist_symbol(sym)
+                            if st.session_state.wl_editing_note_for == sym:
+                                st.session_state.wl_editing_note_for = None
+                            st.rerun()
 
                 if st.session_state.wl_editing_note_for == sym:
                     existing_txt = st.session_state.notes.get(sym, "")
@@ -3049,7 +3078,7 @@ with tab_watchlist:
 with tab_notes:
     st.markdown("### 📝 Saved Signal Notes")
     noted_items = {
-        str(sym).strip(): str(txt).strip()
+        str(sym).strip().upper(): str(txt).strip()
         for sym, txt in st.session_state.notes.items()
         if str(sym).strip() and str(txt).strip()
     }
@@ -3123,7 +3152,7 @@ with tab_notes:
 
                 matched_tags = []
                 if not df_all.empty and "Symbol" in df_all.columns:
-                    m_sig = df_all[df_all["Symbol"] == active_note_sym]
+                    m_sig = df_all[df_all["Symbol"].str.upper() == active_note_sym]
                     for _, r in m_sig.iterrows():
                         matched_tags.append(
                             f"{r.get('Strategy', '')} ({r.get('Action', '')})".strip()
