@@ -447,7 +447,7 @@ st.markdown(
         border-left: 4px solid #0284c7;
         border-radius: 7px;
         padding: 0.34rem 0.48rem 0.3rem 0.48rem;
-        margin-bottom: 0.12rem;
+        margin-bottom: 0.28rem;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
       }
       .wl-cmd-card-gold {
@@ -483,6 +483,47 @@ st.markdown(
         font-size: 0.64rem;
         font-weight: 800;
         white-space: nowrap;
+      }
+      .wl-hdr-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.26rem;
+        margin: 0 auto;
+      }
+      .wl-hdr-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.16rem;
+        padding: 0.04rem 0.38rem;
+        border-radius: 4px;
+        font-size: 0.64rem;
+        font-weight: 700;
+        line-height: 1.25;
+        text-decoration: none !important;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: all 0.1s ease-in-out;
+      }
+      .wl-hdr-btn-note {
+        background: #f0f9ff;
+        color: #0369a1 !important;
+        border: 1px solid #bae6fd;
+      }
+      .wl-hdr-btn-note:hover,
+      .wl-hdr-btn-note.is-active {
+        background: #0284c7;
+        color: #ffffff !important;
+        border-color: #0369a1;
+      }
+      .wl-hdr-btn-del {
+        background: #fff1f2;
+        color: #be123c !important;
+        border: 1px solid #fecdd3;
+      }
+      .wl-hdr-btn-del:hover {
+        background: #e11d48;
+        color: #ffffff !important;
+        border-color: #be123c;
       }
       .wl-meta-pills {
         display: inline-flex;
@@ -941,9 +982,32 @@ def _handle_wl_bridge_change() -> None:
     raw = str(st.session_state.get("hnr_wl_bridge_input", "")).strip()
     if not raw:
         return
-    sym = raw.split("|", 1)[0].strip().upper()
+    parts = raw.split("|")
+    if len(parts) >= 2 and parts[0].strip().upper() in {"NOTE", "DEL", "TOGGLE"}:
+        action = parts[0].strip().upper()
+        sym = parts[1].strip().upper()
+    else:
+        action = "TOGGLE"
+        sym = parts[0].strip().upper()
+
     if sym:
-        toggle_watchlist_symbol(sym)
+        if action == "NOTE":
+            st.session_state.wl_editing_note_for = (
+                None if st.session_state.wl_editing_note_for == sym else sym
+            )
+        elif action == "DEL":
+            current = [
+                str(s).strip().upper()
+                for s in st.session_state.watchlist
+                if str(s).strip()
+            ]
+            if sym in current:
+                st.session_state.watchlist = [s for s in current if s != sym]
+                save_watchlist_synced(st.session_state.watchlist)
+            if st.session_state.wl_editing_note_for == sym:
+                st.session_state.wl_editing_note_for = None
+        else:
+            toggle_watchlist_symbol(sym)
     st.session_state["hnr_wl_bridge_input"] = ""
 
 
@@ -2235,7 +2299,7 @@ unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
 
 st.markdown("## 📊 Market Signals Hub")
 
-# Hidden WebSocket bridge for zero-reload round Watchlist checkboxes
+# Hidden WebSocket bridge for zero-reload Watchlist toggles & card header actions
 st.text_input(
     "hnr_wl_bridge",
     value="",
@@ -2244,7 +2308,7 @@ st.text_input(
     on_change=_handle_wl_bridge_change,
 )
 
-# Full-row hover overlay tracker + zero-reload Watchlist chip click bridge
+# Full-row hover overlay tracker + zero-reload Watchlist chip & card header button bridge
 st.components.v1.html(
     """
     <script>
@@ -2252,6 +2316,21 @@ st.components.v1.html(
       const parentWin = window.parent;
       const parentDoc = parentWin.document;
       if (!parentDoc) return;
+
+      function pushBridgePayload(payload) {
+        const inp = parentDoc.querySelector('input[aria-label="hnr_wl_bridge"]');
+        if (!inp) return;
+        const setter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, "value").set;
+        setter.call(inp, payload);
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+        inp.dispatchEvent(new KeyboardEvent("keydown", {
+          key: "Enter",
+          code: "Enter",
+          keyCode: 13,
+          which: 13,
+          bubbles: true
+        }));
+      }
 
       if (!parentWin.__hnrWlBridgeInstalled) {
         parentWin.__hnrWlBridgeInstalled = true;
@@ -2273,19 +2352,24 @@ st.components.v1.html(
             if (chip) chip.classList.toggle("hnr-stock-chip-wl", willCheck);
           });
 
-          // Push symbol to hidden Streamlit text_input over WebSocket (no full page reload)
-          const inp = parentDoc.querySelector('input[aria-label="hnr_wl_bridge"]');
-          if (inp) {
-            const setter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, "value").set;
-            setter.call(inp, sym + "|" + Date.now());
-            inp.dispatchEvent(new Event("input", { bubbles: true }));
-            inp.dispatchEvent(new KeyboardEvent("keydown", {
-              key: "Enter",
-              code: "Enter",
-              keyCode: 13,
-              which: 13,
-              bubbles: true
-            }));
+          pushBridgePayload("TOGGLE|" + sym + "|" + Date.now());
+        }, true);
+      }
+
+      if (!parentWin.__hnrWlCardActionsInstalled) {
+        parentWin.__hnrWlCardActionsInstalled = true;
+        parentDoc.addEventListener("click", function(e) {
+          const btn = e.target && e.target.closest ? e.target.closest('a.wl-hdr-btn[href^="#wlnote:"], a.wl-hdr-btn[href^="#wldel:"]') : null;
+          if (!btn) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const href = btn.getAttribute("href") || "";
+          if (href.startsWith("#wlnote:")) {
+            const sym = href.slice(8).trim().toUpperCase();
+            if (sym) pushBridgePayload("NOTE|" + sym + "|" + Date.now());
+          } else if (href.startsWith("#wldel:")) {
+            const sym = href.slice(7).trim().toUpperCase();
+            if (sym) pushBridgePayload("DEL|" + sym + "|" + Date.now());
           }
         }, true);
       }
@@ -3650,6 +3734,7 @@ with tab_watchlist:
                 tv_q = rec["tv_q"]
                 tv_url = _build_tv_link(sym)
                 has_existing_note = bool(str(st.session_state.notes.get(sym, "")).strip())
+                is_editing_this = st.session_state.wl_editing_note_for == sym
 
                 card_cls = "wl-cmd-card wl-cmd-card-gold" if rec["is_gold"] else "wl-cmd-card"
                 gold_badge_html = (
@@ -3658,7 +3743,19 @@ with tab_watchlist:
                     else ""
                 )
 
-                # Compact live technical indicators pill (Intraday %, RSI, Dist to 52WH)
+                # Compact header action buttons centered in header row
+                note_lbl = "📝 Edit Note" if has_existing_note else "📝 Note"
+                note_active_cls = " is-active" if is_editing_this else ""
+                hdr_actions_html = (
+                    f"<div class='wl-hdr-actions'>"
+                    f"<a class='wl-hdr-btn wl-hdr-btn-note{note_active_cls}' href='#wlnote:{html.escape(sym, quote=True)}' "
+                    f"title='Add or edit trade note for {html.escape(sym, quote=True)}'>{note_lbl}</a>"
+                    f"<a class='wl-hdr-btn wl-hdr-btn-del' href='#wldel:{html.escape(sym, quote=True)}' "
+                    f"title='Remove {html.escape(sym, quote=True)} from Watchlist'>🗑️ Del</a>"
+                    f"</div>"
+                )
+
+                # Compact live technical indicators pill (Intraday %, RSI, Dist to 52WH, ATR)
                 tech_bits: list[str] = []
                 if tv_q:
                     day_chg = _safe_float(tv_q.get("change_pct", 0.0))
@@ -3713,7 +3810,7 @@ with tab_watchlist:
                     )
 
                 note_preview_html = ""
-                if has_existing_note and st.session_state.wl_editing_note_for != sym:
+                if has_existing_note and not is_editing_this:
                     first_line = str(st.session_state.notes.get(sym, "")).splitlines()[0]
                     note_preview_html = (
                         f"<div class='wl-note-preview'>📝 {html.escape(first_line[:95])}</div>"
@@ -3728,6 +3825,7 @@ with tab_watchlist:
                               <a class="wl-sym-link" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(sym)} ↗</a>
                               {gold_badge_html}
                             </div>
+                            {hdr_actions_html}
                             <div class="wl-meta-pills">{tech_html}</div>
                           </div>
                           <div class="wl-price-strip">
@@ -3757,29 +3855,7 @@ with tab_watchlist:
                         unsafe_allow_html=True,
                     )
 
-                    act_c1, act_c2, _ = st.columns([1.15, 1.05, 2.8], gap="small")
-                    with act_c1:
-                        note_btn_label = "📝 Edit Note" if has_existing_note else "📝 Add Note"
-                        if st.button(
-                            note_btn_label,
-                            key=f"wl_add_note_{rec_idx}_{sym}",
-                            use_container_width=True,
-                        ):
-                            st.session_state.wl_editing_note_for = (
-                                None if st.session_state.wl_editing_note_for == sym else sym
-                            )
-                    with act_c2:
-                        if st.button(
-                            "🗑️ Remove",
-                            key=f"wl_delete_card_{rec_idx}_{sym}",
-                            use_container_width=True,
-                        ):
-                            toggle_watchlist_symbol(sym)
-                            if st.session_state.wl_editing_note_for == sym:
-                                st.session_state.wl_editing_note_for = None
-                            st.rerun()
-
-                    if st.session_state.wl_editing_note_for == sym:
+                    if is_editing_this:
                         existing_txt = st.session_state.notes.get(sym, "")
                         wl_note_draft = st.text_area(
                             f"Note for {sym}",
