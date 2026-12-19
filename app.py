@@ -30,14 +30,14 @@ st.markdown(
         display: none !important;
       }
       .block-container {
-        padding-top: 0.35rem !important;
-        padding-bottom: 0.45rem !important;
-        padding-left: 0.9rem !important;
-        padding-right: 0.9rem !important;
+        padding-top: 0.3rem !important;
+        padding-bottom: 0.4rem !important;
+        padding-left: 0.85rem !important;
+        padding-right: 0.85rem !important;
         max-width: 100% !important;
       }
       div[data-testid="stVerticalBlock"] > div {
-        gap: 0.25rem !important;
+        gap: 0.22rem !important;
       }
       iframe[height="0"] {
         display: none !important;
@@ -66,7 +66,7 @@ st.markdown(
       h3 {
         margin-top: 0.1rem !important;
         margin-bottom: 0.1rem !important;
-        font-size: 0.95rem !important;
+        font-size: 0.98rem !important;
       }
       h4 {
         margin-top: 0.15rem !important;
@@ -94,7 +94,7 @@ st.markdown(
         color: #ffffff !important;
       }
       div[role="tabpanel"] div[data-testid="stVerticalBlock"] > div {
-        gap: 0.2rem !important;
+        gap: 0.18rem !important;
       }
       div[role="tabpanel"] button[data-testid="stBaseButton-secondary"],
       div[role="tabpanel"] button[data-testid="stBaseButton-primary"],
@@ -102,7 +102,7 @@ st.markdown(
         min-height: 1.85rem !important;
         height: 1.85rem !important;
         padding: 0.1rem 0.45rem !important;
-        font-size: 0.78rem !important;
+        font-size: 0.8rem !important;
         font-weight: 600 !important;
         line-height: 1.1 !important;
         border-radius: 6px !important;
@@ -127,7 +127,7 @@ st.markdown(
         padding-top: 0 !important;
       }
       .sig-compact-row label p {
-        font-size: 0.8rem !important;
+        font-size: 0.82rem !important;
         white-space: nowrap;
       }
       .notes-sym-link {
@@ -156,7 +156,7 @@ st.markdown(
         background: transparent !important;
         padding: 0.22rem 0.5rem 0.22rem 0 !important;
         vertical-align: top;
-        font-size: 0.88rem;
+        font-size: 0.9rem;
         line-height: 1.35;
       }
       .kv-key-col {
@@ -205,7 +205,7 @@ st.markdown(
       button[data-testid="collapsedControl"] {
         display: none !important;
       }
-      /* Zero-Scroll Single-Viewport Summary Command Center */
+      /* Zero-Scroll Single-Viewport Dashboard Command Center */
       .hnr-kpi-bar {
         display: flex;
         align-items: center;
@@ -213,15 +213,15 @@ st.markdown(
         background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
         color: #f8fafc;
         border-radius: 7px;
-        padding: 0.28rem 0.7rem;
-        margin-bottom: 0.25rem;
-        font-size: 0.76rem;
+        padding: 0.24rem 0.65rem;
+        margin-bottom: 0.2rem;
+        font-size: 0.84rem;
         box-shadow: 0 1px 3px rgba(15,23,42,0.12);
       }
       .hnr-kpi-group {
         display: flex;
         align-items: center;
-        gap: 0.85rem;
+        gap: 0.8rem;
         flex-wrap: wrap;
       }
       .hnr-kpi-item {
@@ -232,67 +232,67 @@ st.markdown(
       .hnr-kpi-num {
         font-weight: 800;
         color: #38bdf8;
-        font-size: 0.84rem;
+        font-size: 0.94rem;
       }
       .hnr-kpi-gold {
         font-weight: 800;
         color: #facc15;
-        font-size: 0.84rem;
+        font-size: 0.94rem;
       }
       .hnr-kpi-green {
         font-weight: 800;
         color: #4ade80;
-        font-size: 0.84rem;
+        font-size: 0.94rem;
       }
       .hnr-kpi-red {
         font-weight: 800;
         color: #f87171;
-        font-size: 0.84rem;
+        font-size: 0.94rem;
       }
       .hnr-panel-card {
         background: #ffffff;
         border: 1px solid #cbd5e1;
         border-radius: 8px;
-        padding: 0.35rem 0.5rem;
+        padding: 0.28rem 0.46rem;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
       }
       .hnr-panel-hdr {
-        font-size: 0.8rem;
+        font-size: 0.92rem;
         font-weight: 700;
         color: #0f172a;
-        padding-bottom: 0.22rem;
-        margin-bottom: 0.22rem;
+        padding-bottom: 0.16rem;
+        margin-bottom: 0.16rem;
         border-bottom: 1.5px solid #e2e8f0;
         display: flex;
         align-items: center;
         justify-content: space-between;
       }
       .hnr-panel-sub {
-        font-size: 0.68rem;
+        font-size: 0.76rem;
         font-weight: 600;
         color: #475569;
       }
       .hnr-rank-table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.74rem;
+        font-size: 0.84rem;
       }
       .hnr-rank-table th {
         text-align: left;
-        font-size: 0.67rem;
+        font-size: 0.75rem;
         text-transform: uppercase;
-        letter-spacing: 0.03em;
+        letter-spacing: 0.02em;
         color: #475569;
         background: #f8fafc;
-        padding: 0.2rem 0.35rem;
+        padding: 0.16rem 0.32rem;
         border-bottom: 1px solid #cbd5e1;
         white-space: nowrap;
       }
       .hnr-rank-table td {
-        padding: 0.21rem 0.35rem;
+        padding: 0.16rem 0.32rem;
         border-bottom: 1px solid #f1f5f9;
         vertical-align: middle;
-        line-height: 1.25;
+        line-height: 1.18;
       }
       .hnr-rank-table tr:last-child td {
         border-bottom: none;
@@ -300,8 +300,8 @@ st.markdown(
       .hnr-rank-badge {
         display: inline-block;
         font-weight: 800;
-        font-size: 0.68rem;
-        padding: 0.06rem 0.32rem;
+        font-size: 0.76rem;
+        padding: 0.04rem 0.28rem;
         border-radius: 4px;
         white-space: nowrap;
       }
@@ -323,10 +323,10 @@ st.markdown(
       .hnr-conf-pill {
         display: inline-block;
         font-weight: 700;
-        font-size: 0.69rem;
+        font-size: 0.78rem;
         color: #0f172a;
         background: #f1f5f9;
-        padding: 0.05rem 0.3rem;
+        padding: 0.03rem 0.28rem;
         border-radius: 4px;
         white-space: nowrap;
       }
@@ -334,14 +334,14 @@ st.markdown(
         display: inline-flex;
         align-items: center;
         gap: 0.22rem;
-        padding: 0.05rem 0.24rem 0.05rem 0.34rem;
-        margin: 0.05rem 0.14rem 0.05rem 0;
+        padding: 0.03rem 0.22rem 0.03rem 0.3rem;
+        margin: 0.03rem 0.12rem 0.03rem 0;
         border-radius: 4px;
         background: #f0f9ff;
         border: 1px solid #bae6fd;
         color: #0369a1;
         font-weight: 700;
-        font-size: 0.72rem;
+        font-size: 0.81rem;
         white-space: nowrap;
         transition: all 0.1s ease-in-out;
       }
@@ -371,14 +371,14 @@ st.markdown(
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 13px;
-        height: 13px;
+        width: 14px;
+        height: 14px;
         border-radius: 9999px;
         border: 1.5px solid #0284c7;
         background: #ffffff;
         color: #0284c7 !important;
         text-decoration: none !important;
-        font-size: 0.56rem;
+        font-size: 0.6rem;
         line-height: 1;
         cursor: pointer;
         padding: 0;
@@ -400,10 +400,10 @@ st.markdown(
       }
       .hnr-mini-tag {
         display: inline-block;
-        padding: 0.04rem 0.26rem;
-        margin: 0.04rem 0.1rem 0.04rem 0;
+        padding: 0.02rem 0.24rem;
+        margin: 0.03rem 0.08rem 0.03rem 0;
         border-radius: 3px;
-        font-size: 0.65rem;
+        font-size: 0.74rem;
         font-weight: 600;
         background: #f1f5f9;
         color: #334155;
@@ -426,7 +426,7 @@ st.markdown(
         border-color: #fde68a;
       }
       .hnr-relay-flow {
-        font-size: 0.68rem;
+        font-size: 0.78rem;
         font-weight: 600;
         color: #0f172a;
       }
@@ -436,7 +436,7 @@ st.markdown(
         padding: 0 0.15rem;
       }
       .hnr-scroll-box {
-        max-height: 238px;
+        max-height: 265px;
         overflow-y: auto;
         padding-right: 2px;
       }
@@ -446,8 +446,8 @@ st.markdown(
         border: 1px solid #cbd5e1;
         border-left: 4px solid #0284c7;
         border-radius: 7px;
-        padding: 0.34rem 0.48rem 0.3rem 0.48rem;
-        margin-bottom: 0.28rem;
+        padding: 0.28rem 0.44rem 0.24rem 0.44rem;
+        margin-bottom: 0.22rem;
         box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
       }
       .wl-cmd-card-gold {
@@ -460,12 +460,12 @@ st.markdown(
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 0.35rem;
+        gap: 0.3rem;
         flex-wrap: wrap;
-        margin-bottom: 0.18rem;
+        margin-bottom: 0.14rem;
       }
       .wl-sym-link {
-        font-size: 0.88rem;
+        font-size: 0.98rem;
         font-weight: 800;
         color: #0369a1 !important;
         text-decoration: none !important;
@@ -479,26 +479,26 @@ st.markdown(
         color: #854d0e;
         border: 1px solid #eab308;
         border-radius: 4px;
-        padding: 0.03rem 0.3rem;
-        font-size: 0.64rem;
+        padding: 0.02rem 0.28rem;
+        font-size: 0.72rem;
         font-weight: 800;
         white-space: nowrap;
       }
       .wl-hdr-actions {
         display: inline-flex;
         align-items: center;
-        gap: 0.26rem;
+        gap: 0.24rem;
         margin: 0 auto;
       }
       .wl-hdr-btn {
         display: inline-flex;
         align-items: center;
         gap: 0.16rem;
-        padding: 0.04rem 0.38rem;
+        padding: 0.03rem 0.36rem;
         border-radius: 4px;
-        font-size: 0.64rem;
+        font-size: 0.72rem;
         font-weight: 700;
-        line-height: 1.25;
+        line-height: 1.2;
         text-decoration: none !important;
         white-space: nowrap;
         cursor: pointer;
@@ -528,8 +528,8 @@ st.markdown(
       .wl-meta-pills {
         display: inline-flex;
         align-items: center;
-        gap: 0.3rem;
-        font-size: 0.66rem;
+        gap: 0.28rem;
+        font-size: 0.76rem;
         color: #475569;
         font-weight: 600;
       }
@@ -538,21 +538,21 @@ st.markdown(
         align-items: center;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 0.3rem;
+        gap: 0.28rem;
         background: #f8fafc;
         border: 1px solid #e2e8f0;
         border-radius: 5px;
-        padding: 0.18rem 0.4rem;
-        margin-bottom: 0.22rem;
-        font-size: 0.71rem;
+        padding: 0.14rem 0.38rem;
+        margin-bottom: 0.16rem;
+        font-size: 0.82rem;
         color: #0f172a;
         font-variant-numeric: tabular-nums;
       }
       .wl-delta-pill {
         display: inline-block;
         font-weight: 800;
-        font-size: 0.68rem;
-        padding: 0.04rem 0.34rem;
+        font-size: 0.77rem;
+        padding: 0.02rem 0.32rem;
         border-radius: 9999px;
         white-space: nowrap;
       }
@@ -574,17 +574,17 @@ st.markdown(
       .wl-sizing-table {
         width: 100%;
         border-collapse: collapse;
-        font-size: 0.66rem;
+        font-size: 0.8rem;
         font-variant-numeric: tabular-nums;
       }
       .wl-sizing-table th {
         text-align: right;
-        font-size: 0.6rem;
+        font-size: 0.7rem;
         text-transform: uppercase;
-        letter-spacing: 0.02em;
+        letter-spacing: 0.015em;
         color: #475569;
         background: #f1f5f9;
-        padding: 0.14rem 0.24rem;
+        padding: 0.12rem 0.22rem;
         border-bottom: 1px solid #cbd5e1;
         white-space: nowrap;
       }
@@ -594,9 +594,10 @@ st.markdown(
       }
       .wl-sizing-table td {
         text-align: right;
-        padding: 0.14rem 0.24rem;
+        padding: 0.12rem 0.22rem;
         border-bottom: 1px solid #f1f5f9;
         color: #0f172a;
+        line-height: 1.2;
         white-space: nowrap;
       }
       .wl-sizing-table tr:last-child td {
@@ -615,12 +616,12 @@ st.markdown(
         font-weight: 800;
       }
       .wl-note-preview {
-        margin-top: 0.16rem;
-        font-size: 0.66rem;
+        margin-top: 0.12rem;
+        font-size: 0.76rem;
         color: #334155;
         background: #f0f9ff;
         border-left: 2.5px solid #0284c7;
-        padding: 0.1rem 0.35rem;
+        padding: 0.08rem 0.32rem;
         border-radius: 0 4px 4px 0;
         white-space: nowrap;
         overflow: hidden;
@@ -2163,7 +2164,7 @@ def _render_tv_stock_chip(
     cls_str = " ".join(cls_list)
     title_attr = f' title="{html.escape(tooltip, quote=True)}"' if tooltip else ""
     suffix_html = (
-        f" <span style='font-size:0.63rem;opacity:0.88;'>{html.escape(badge_suffix)}</span>"
+        f" <span style='font-size:0.71rem;opacity:0.88;'>{html.escape(badge_suffix)}</span>"
         if badge_suffix
         else ""
     )
@@ -2516,7 +2517,7 @@ with tab_dashboard:
         else 0
     )
 
-    ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4, ctrl_c5 = st.columns([1.05, 1.05, 1.25, 0.8, 2.85], gap="small")
+    ctrl_c1, ctrl_c2, ctrl_c3, ctrl_c4, ctrl_c5 = st.columns([1.0, 1.0, 1.2, 0.78, 3.02], gap="small")
     with ctrl_c1:
         selected_summary_date = st.selectbox(
             "Session Date",
@@ -2672,7 +2673,7 @@ with tab_dashboard:
                 <span class="hnr-kpi-item">🔁 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
                 <span class="hnr-kpi-item">★ WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
               </div>
-              <div style="font-size:0.68rem;color:#cbd5e1;">
+              <div style="font-size:0.74rem;color:#cbd5e1;">
                 <span style="background:#fef9c3;color:#854d0e;padding:1px 5px;border-radius:3px;font-weight:700;border:1px solid #eab308;">Gold</span> = 2+ · <b>○/●</b> = WL
               </div>
             </div>
@@ -2699,8 +2700,8 @@ with tab_dashboard:
                 )
                 conf_trs.append(
                     f"<tr>"
-                    f"<td style='width:124px;'>{chip}</td>"
-                    f"<td style='width:68px;'><span class='hnr-rank-badge hnr-t1-badge'>{rec['combined_edge']}% ({rec['count']}x)</span></td>"
+                    f"<td style='width:136px;'>{chip}</td>"
+                    f"<td style='width:78px;'><span class='hnr-rank-badge hnr-t1-badge'>{rec['combined_edge']}% ({rec['count']}x)</span></td>"
                     f"<td>{tags_html}</td>"
                     f"</tr>"
                 )
@@ -2711,14 +2712,14 @@ with tab_dashboard:
             )
         else:
             conf_body_html = (
-                "<div style='padding:0.55rem 0.2rem;color:#64748b;font-size:0.74rem;'>"
+                "<div style='padding:0.5rem 0.2rem;color:#64748b;font-size:0.82rem;'>"
                 "No stock triggered in 2+ distinct ranked screeners on this date."
                 "</div>"
             )
 
         st.markdown(
             f"""
-            <div class="hnr-panel-card" style="margin-bottom:0.35rem;">
+            <div class="hnr-panel-card" style="margin-bottom:0.3rem;">
               <div class="hnr-panel-hdr">
                 <span>⚡ Same-Day Multi-Screener Confluence ({len(confluence_records)})</span>
                 <span class="hnr-panel-sub">2+ Engines Confirming Today</span>
@@ -2745,14 +2746,14 @@ with tab_dashboard:
                 badge_cls = "hnr-t1-badge" if is_upgrade else "hnr-t2-badge"
                 flow_html = (
                     f"<span class='hnr-mini-tag {p_meta['tag_cls']}'>{html.escape(p_meta['short_label'])}</span>"
-                    f"<span style='color:#64748b;font-size:0.63rem;'>({r_item['prior_date'][5:]})</span>"
+                    f"<span style='color:#64748b;font-size:0.72rem;'>({r_item['prior_date'][5:]})</span>"
                     f"<span class='hnr-relay-arrow'>➔</span>"
                     f"<span class='hnr-mini-tag {t_meta['tag_cls']}'>{html.escape(t_meta['short_label'])}</span>"
                 )
                 relay_trs.append(
                     f"<tr>"
-                    f"<td style='width:124px;'>{chip}</td>"
-                    f"<td style='width:105px;'><span class='hnr-rank-badge {badge_cls}'>{html.escape(r_item['relay_type'])}</span></td>"
+                    f"<td style='width:136px;'>{chip}</td>"
+                    f"<td style='width:118px;'><span class='hnr-rank-badge {badge_cls}'>{html.escape(r_item['relay_type'])}</span></td>"
                     f"<td><div class='hnr-relay-flow'>{flow_html}</div></td>"
                     f"</tr>"
                 )
@@ -2763,7 +2764,7 @@ with tab_dashboard:
             )
         else:
             relay_body_html = (
-                "<div style='padding:0.55rem 0.2rem;color:#64748b;font-size:0.74rem;'>"
+                "<div style='padding:0.5rem 0.2rem;color:#64748b;font-size:0.82rem;'>"
                 f"No multi-day stage relays found within the prior {relay_lookback_days} trading sessions."
                 "</div>"
             )
@@ -2827,17 +2828,17 @@ with tab_dashboard:
                     for s_clean, suffix in dedup_syms
                 )
             else:
-                chips_html = "<span style='color:#94a3b8;font-size:0.68rem;font-style:italic;'>No triggers on this date</span>"
+                chips_html = "<span style='color:#94a3b8;font-size:0.76rem;font-style:italic;'>No triggers on this date</span>"
 
             rank_rows_html.append(
                 f"<tr>"
-                f"<td style='width:54px;'><span class='hnr-rank-badge {item['tier_cls']}'>#{rk} {item['tier'][-2:]}</span></td>"
-                f"<td style='width:165px;'>"
-                f"<div style='font-weight:700;color:#0f172a;font-size:0.74rem;'>{html.escape(item['name'])}</div>"
-                f"<div style='font-size:0.63rem;color:#64748b;'>{html.escape(item['stage_name'])}</div>"
+                f"<td style='width:60px;'><span class='hnr-rank-badge {item['tier_cls']}'>#{rk} {item['tier'][-2:]}</span></td>"
+                f"<td style='width:190px;'>"
+                f"<div style='font-weight:700;color:#0f172a;font-size:0.84rem;line-height:1.15;'>{html.escape(item['name'])}</div>"
+                f"<div style='font-size:0.72rem;color:#64748b;line-height:1.15;'>{html.escape(item['stage_name'])}</div>"
                 f"</td>"
-                f"<td style='width:48px;'><span class='hnr-conf-pill'>{item['confidence']}%</span></td>"
-                f"<td style='width:34px;text-align:center;font-weight:700;color:#0369a1;'>{len(dedup_syms)}</td>"
+                f"<td style='width:52px;'><span class='hnr-conf-pill'>{item['confidence']}%</span></td>"
+                f"<td style='width:38px;text-align:center;font-weight:700;color:#0369a1;font-size:0.84rem;'>{len(dedup_syms)}</td>"
                 f"<td>{chips_html}</td>"
                 f"</tr>"
             )
@@ -3714,7 +3715,7 @@ with tab_watchlist:
                     <span class="hnr-kpi-item">📈 In Profit vs Discovered: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
                     <span class="hnr-kpi-item">📊 Avg Move: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
                   </div>
-                  <div style="font-size:0.66rem;color:#cbd5e1;">
+                  <div style="font-size:0.74rem;color:#cbd5e1;">
                     ₹500 Mandate: ₹450 Risk + ₹50 Buffer
                   </div>
                 </div>
