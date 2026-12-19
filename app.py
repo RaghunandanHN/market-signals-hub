@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import urllib.request
 import warnings
 import gspread
 import pandas as pd
@@ -243,6 +244,11 @@ st.markdown(
         color: #4ade80;
         font-size: 0.84rem;
       }
+      .hnr-kpi-red {
+        font-weight: 800;
+        color: #f87171;
+        font-size: 0.84rem;
+      }
       .hnr-panel-card {
         background: #ffffff;
         border: 1px solid #cbd5e1;
@@ -434,6 +440,151 @@ st.markdown(
         overflow-y: auto;
         padding-right: 2px;
       }
+      /* Compact 2-Column Watchlist Command Grid */
+      .wl-cmd-card {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-left: 4px solid #0284c7;
+        border-radius: 7px;
+        padding: 0.34rem 0.48rem 0.3rem 0.48rem;
+        margin-bottom: 0.12rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+      }
+      .wl-cmd-card-gold {
+        border-color: #fde047;
+        border-left: 4px solid #eab308;
+        background: linear-gradient(180deg, #fefce8 0%, #ffffff 34%);
+        box-shadow: 0 1px 4px rgba(234, 179, 8, 0.18);
+      }
+      .wl-cmd-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.35rem;
+        flex-wrap: wrap;
+        margin-bottom: 0.18rem;
+      }
+      .wl-sym-link {
+        font-size: 0.88rem;
+        font-weight: 800;
+        color: #0369a1 !important;
+        text-decoration: none !important;
+      }
+      .wl-sym-link:hover {
+        text-decoration: underline !important;
+      }
+      .wl-gold-badge {
+        display: inline-block;
+        background: #fef08a;
+        color: #854d0e;
+        border: 1px solid #eab308;
+        border-radius: 4px;
+        padding: 0.03rem 0.3rem;
+        font-size: 0.64rem;
+        font-weight: 800;
+        white-space: nowrap;
+      }
+      .wl-meta-pills {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        font-size: 0.66rem;
+        color: #475569;
+        font-weight: 600;
+      }
+      .wl-price-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 5px;
+        padding: 0.18rem 0.4rem;
+        margin-bottom: 0.22rem;
+        font-size: 0.71rem;
+        color: #0f172a;
+        font-variant-numeric: tabular-nums;
+      }
+      .wl-delta-pill {
+        display: inline-block;
+        font-weight: 800;
+        font-size: 0.68rem;
+        padding: 0.04rem 0.34rem;
+        border-radius: 9999px;
+        white-space: nowrap;
+      }
+      .wl-delta-pos {
+        background: #dcfce7;
+        color: #166534;
+        border: 1px solid #86efac;
+      }
+      .wl-delta-neg {
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fca5a5;
+      }
+      .wl-delta-flat {
+        background: #f1f5f9;
+        color: #475569;
+        border: 1px solid #cbd5e1;
+      }
+      .wl-sizing-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.66rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .wl-sizing-table th {
+        text-align: right;
+        font-size: 0.6rem;
+        text-transform: uppercase;
+        letter-spacing: 0.02em;
+        color: #475569;
+        background: #f1f5f9;
+        padding: 0.14rem 0.24rem;
+        border-bottom: 1px solid #cbd5e1;
+        white-space: nowrap;
+      }
+      .wl-sizing-table th:first-child,
+      .wl-sizing-table td:first-child {
+        text-align: left;
+      }
+      .wl-sizing-table td {
+        text-align: right;
+        padding: 0.14rem 0.24rem;
+        border-bottom: 1px solid #f1f5f9;
+        color: #0f172a;
+        white-space: nowrap;
+      }
+      .wl-sizing-table tr:last-child td {
+        border-bottom: none;
+      }
+      .wl-sl-txt {
+        color: #b91c1c;
+        font-weight: 700;
+      }
+      .wl-tgt-txt {
+        color: #15803d;
+        font-weight: 700;
+      }
+      .wl-qty-txt {
+        color: #0369a1;
+        font-weight: 800;
+      }
+      .wl-note-preview {
+        margin-top: 0.16rem;
+        font-size: 0.66rem;
+        color: #334155;
+        background: #f0f9ff;
+        border-left: 2.5px solid #0284c7;
+        padding: 0.1rem 0.35rem;
+        border-radius: 0 4px 4px 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -441,6 +592,7 @@ st.markdown(
 
 CSV_FILE = "signals_log.csv"
 WATCHLIST_FILE = "watchlist_store.json"
+WATCHLIST_META_FILE = "watchlist_meta_store.json"
 NOTES_FILE = "notes_store.json"
 FILTER_PREFS_FILE = "filter_prefs_store.json"
 
@@ -450,6 +602,14 @@ SERVICE_ACCOUNT_FILE = os.getenv("SERVICE_ACCOUNT_FILE", "service_account.json")
 TRADINGVIEW_LAYOUT_ID = os.getenv("TRADINGVIEW_LAYOUT_ID", "qQrGXVOL")
 
 WATCHLIST_TAB_NAME = "Watchlist"
+WATCHLIST_SHEET_HEADERS = [
+    "Symbol",
+    "Discovered_Price",
+    "Discovered_Date",
+    "Primary_Screener",
+    "Latest_LTP",
+    "Updated_At",
+]
 NOTES_TAB_NAME = "Notes"
 SECTOR_QUANT_TAB_NAME = "Sector_Quant"
 
@@ -588,7 +748,7 @@ def _get_or_create_worksheet(sh, tab_name: str, headers: list[str], rows: int = 
     try:
         ws = sh.worksheet(tab_name)
     except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(title=tab_name, rows=rows, cols=max(len(headers), 4))
+        ws = sh.add_worksheet(title=tab_name, rows=rows, cols=max(len(headers), 6))
         ws.update([headers], value_input_option="USER_ENTERED")
     return ws
 
@@ -596,7 +756,7 @@ def _get_or_create_worksheet(sh, tab_name: str, headers: list[str], rows: int = 
 @st.cache_data(ttl=120, show_spinner=False)
 def _fetch_watchlist_from_sheet(
     sheet_name: str, sheet_id: str, sa_file: str
-) -> list[str] | None:
+) -> tuple[list[str], dict[str, dict]] | None:
     gc = _get_gspread_client(sa_file)
     if gc is None:
         return None
@@ -605,14 +765,24 @@ def _fetch_watchlist_from_sheet(
         if sheet_id and sheet_id.strip()
         else gc.open(sheet_name)
     )
-    ws = _get_or_create_worksheet(sh, WATCHLIST_TAB_NAME, ["Symbol", "Updated_At"])
+    ws = _get_or_create_worksheet(sh, WATCHLIST_TAB_NAME, WATCHLIST_SHEET_HEADERS)
     records = ws.get_all_records()
     symbols: list[str] = []
+    meta_map: dict[str, dict] = {}
     for rec in records:
         sym = str(rec.get("Symbol", "")).strip().upper()
-        if sym and sym not in symbols:
+        if not sym:
+            continue
+        if sym not in symbols:
             symbols.append(sym)
-    return symbols
+        meta_map[sym] = {
+            "Discovered_Price": round(_safe_float(rec.get("Discovered_Price", 0.0)), 2),
+            "Discovered_Date": str(rec.get("Discovered_Date", "")).strip(),
+            "Primary_Screener": str(rec.get("Primary_Screener", "")).strip(),
+            "Latest_LTP": round(_safe_float(rec.get("Latest_LTP", 0.0)), 2),
+            "Updated_At": str(rec.get("Updated_At", "")).strip(),
+        }
+    return symbols, meta_map
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -641,38 +811,109 @@ def _fetch_notes_from_sheet(
 
 
 def load_watchlist_synced() -> list[str]:
-    local_wl = [str(s).strip().upper() for s in load_json_store(WATCHLIST_FILE, []) if str(s).strip()]
+    local_wl = [
+        str(s).strip().upper()
+        for s in load_json_store(WATCHLIST_FILE, [])
+        if str(s).strip()
+    ]
+    local_meta = load_json_store(WATCHLIST_META_FILE, {})
+    if not isinstance(local_meta, dict):
+        local_meta = {}
     try:
-        sheet_wl = _fetch_watchlist_from_sheet(
+        sheet_res = _fetch_watchlist_from_sheet(
             GOOGLE_SHEET_NAME, GOOGLE_SHEET_ID, SERVICE_ACCOUNT_FILE
         )
-        if sheet_wl is not None:
+        if sheet_res is not None:
+            sheet_wl, sheet_meta = sheet_res
+            merged_meta = dict(local_meta)
+            for sym, s_meta in sheet_meta.items():
+                existing = merged_meta.get(sym, {})
+                merged_meta[sym] = {
+                    "Discovered_Price": (
+                        s_meta["Discovered_Price"]
+                        if s_meta.get("Discovered_Price", 0.0) > 0
+                        else _safe_float(existing.get("Discovered_Price", 0.0))
+                    ),
+                    "Discovered_Date": (
+                        s_meta["Discovered_Date"]
+                        or str(existing.get("Discovered_Date", "")).strip()
+                    ),
+                    "Primary_Screener": (
+                        s_meta["Primary_Screener"]
+                        or str(existing.get("Primary_Screener", "")).strip()
+                    ),
+                    "Latest_LTP": (
+                        s_meta["Latest_LTP"]
+                        if s_meta.get("Latest_LTP", 0.0) > 0
+                        else _safe_float(existing.get("Latest_LTP", 0.0))
+                    ),
+                    "Updated_At": (
+                        s_meta["Updated_At"]
+                        or str(existing.get("Updated_At", "")).strip()
+                    ),
+                }
+            save_json_store(WATCHLIST_META_FILE, merged_meta)
+            st.session_state["watchlist_meta"] = merged_meta
+
             if not sheet_wl and local_wl:
-                save_watchlist_synced(local_wl)
+                save_watchlist_synced(local_wl, merged_meta)
                 return list(dict.fromkeys(local_wl))
             save_json_store(WATCHLIST_FILE, sheet_wl)
             return sheet_wl
     except Exception:
         pass
+    st.session_state["watchlist_meta"] = local_meta
     return list(dict.fromkeys(local_wl))
 
 
-def save_watchlist_synced(watchlist_items: list[str]) -> None:
+def save_watchlist_synced(
+    watchlist_items: list[str], meta_map: dict[str, dict] | None = None
+) -> None:
     clean_items = list(
-        dict.fromkeys([str(s).strip().upper() for s in watchlist_items if str(s).strip()])
+        dict.fromkeys(
+            [str(s).strip().upper() for s in watchlist_items if str(s).strip()]
+        )
     )
     save_json_store(WATCHLIST_FILE, clean_items)
+
+    active_meta = (
+        dict(meta_map)
+        if meta_map is not None
+        else dict(
+            st.session_state.get(
+                "watchlist_meta", load_json_store(WATCHLIST_META_FILE, {})
+            )
+        )
+    )
+    if not isinstance(active_meta, dict):
+        active_meta = {}
+    save_json_store(WATCHLIST_META_FILE, active_meta)
+    st.session_state["watchlist_meta"] = active_meta
+
     try:
         gc = _get_gspread_client(SERVICE_ACCOUNT_FILE)
         sh = _open_spreadsheet(gc)
         if sh is not None:
             ws = _get_or_create_worksheet(
-                sh, WATCHLIST_TAB_NAME, ["Symbol", "Updated_At"]
+                sh, WATCHLIST_TAB_NAME, WATCHLIST_SHEET_HEADERS
             )
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            rows = [["Symbol", "Updated_At"]] + [
-                [sym, now_str] for sym in clean_items
-            ]
+            rows = [WATCHLIST_SHEET_HEADERS]
+            for sym in clean_items:
+                m = active_meta.get(sym, {})
+                disc_px = _safe_float(m.get("Discovered_Price", 0.0))
+                disc_dt = str(m.get("Discovered_Date", "")).strip()
+                prim_scr = str(m.get("Primary_Screener", "")).strip()
+                lat_ltp = _safe_float(m.get("Latest_LTP", 0.0))
+                upd_at = str(m.get("Updated_At", "")).strip() or now_str
+                rows.append([
+                    sym,
+                    round(disc_px, 2) if disc_px > 0 else "",
+                    disc_dt,
+                    prim_scr,
+                    round(lat_ltp, 2) if lat_ltp > 0 else "",
+                    upd_at,
+                ])
             ws.clear()
             ws.update(rows, value_input_option="USER_ENTERED")
             _fetch_watchlist_from_sheet.clear()
@@ -684,7 +925,11 @@ def toggle_watchlist_symbol(sym: str) -> None:
     clean_sym = str(sym or "").strip().upper()
     if not clean_sym:
         return
-    current = [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
+    current = [
+        str(s).strip().upper()
+        for s in st.session_state.watchlist
+        if str(s).strip()
+    ]
     if clean_sym in current:
         st.session_state.watchlist = [s for s in current if s != clean_sym]
     else:
@@ -965,7 +1210,8 @@ def _build_tv_link(sym: str, raw_url: str = "") -> str:
             return clean_url
         sep = "&" if "?" in clean_url else "?"
         return f"{clean_url}{sep}symbol=NSE:{clean_sym}"
-    return f"https://www.tradingview.com/chart/{TRADINGVIEW_LAYOUT_ID}/?symbol=NSE:{clean_sym}&interval=D"
+    sanitized = clean_sym.replace("-", "_").replace("&", "_")
+    return f"https://www.tradingview.com/chart/{TRADINGVIEW_LAYOUT_ID}/?symbol=NSE:{sanitized}&interval=D"
 
 
 def _extract_symbol_from_link(val: str) -> str:
@@ -1434,6 +1680,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 94,
         "name": "Sub-Zero MACD Velocity",
         "short_label": "#1 MACD (94%)",
+        "compact_label": "#1 MACD",
         "script": "HNR_MACD_ZeroCross_Pullback.py (v3.1.3)",
         "stage": 2,
         "stage_name": "Stage 2: Momentum Ignition",
@@ -1446,6 +1693,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 93,
         "name": "Institutional Swing (1D+1H)",
         "short_label": "#2 Inst Swing (93%)",
+        "compact_label": "#2 Inst Swing",
         "script": "institutional_swing_engine.py (v2.9.4)",
         "stage": 2,
         "stage_name": "Stage 2: MTF EMA Pullback",
@@ -1458,6 +1706,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 92,
         "name": "VCP Contraction",
         "short_label": "#3 VCP (92%)",
+        "compact_label": "#3 VCP",
         "script": "HNR_VCP_2.py (v3.0.8)",
         "stage": 3,
         "stage_name": "Stage 3: Volatility Coil",
@@ -1470,6 +1719,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 90,
         "name": "EMA20 Pullback Reversal",
         "short_label": "#4 EMA20 (90%)",
+        "compact_label": "#4 EMA20",
         "script": "HNR_EMA20_Pullback_Reversal_2.py (v3.0.9)",
         "stage": 2,
         "stage_name": "Stage 2: 20-EMA Bounce",
@@ -1482,6 +1732,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 88,
         "name": "VDU 50-DMA Coil",
         "short_label": "#5 VDU Coil (88%)",
+        "compact_label": "#5 VDU Coil",
         "script": "HNR_Volume_Dryup.py (v3.1.1)",
         "stage": 3,
         "stage_name": "Stage 3: Seller Dry-Up",
@@ -1494,6 +1745,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 86,
         "name": "AVWAP / Liquidity Sweep",
         "short_label": "#6 AVWAP (86%)",
+        "compact_label": "#6 AVWAP",
         "script": "HNR_VWAP_Liquidity_2.py (v3.0.8)",
         "stage": 1,
         "stage_name": "Stage 1: Stop-Hunt / AVWAP",
@@ -1506,6 +1758,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 84,
         "name": "20D Pivot Volume Breakout",
         "short_label": "#7 20DMA BO (84%)",
+        "compact_label": "#7 20DMA BO",
         "script": "HNR_20D_Pivot_Volume_Breakout.py (v3.1.8)",
         "stage": 4,
         "stage_name": "Stage 4: Pivot Expansion",
@@ -1518,6 +1771,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 82,
         "name": "MTF RSI Low Hook-Up",
         "short_label": "#8 RSI Low (82%)",
+        "compact_label": "#8 RSI Low",
         "script": "HNR_RSI_Low_Screener.py (v3.1.3)",
         "stage": 1,
         "stage_name": "Stage 1: Oversold Hook-Up",
@@ -1530,6 +1784,7 @@ DEFINITIVE_POWER_RANKING = [
         "confidence": 79,
         "name": "Structural Swing Low",
         "short_label": "#9 Swing Low (79%)",
+        "compact_label": "#9 Swing Low",
         "script": "hnr_swing_low_scanner_2.py (v3.0.6)",
         "stage": 1,
         "stage_name": "Stage 1: Support Pivot",
@@ -1565,6 +1820,265 @@ def _map_signal_to_power_rank(source: str, category: str) -> int | None:
     if "swing low" in cat or "swing_low" in cat:
         return 9
     return None
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _fetch_live_tv_quotes(symbols: tuple[str, ...]) -> dict[str, dict]:
+    clean_syms = [str(s).strip().upper() for s in symbols if str(s).strip()]
+    if not clean_syms:
+        return {}
+
+    tv_to_orig: dict[str, str] = {}
+    tickers: list[str] = []
+    for sym in clean_syms:
+        sanitized = sym.replace("-", "_").replace("&", "_")
+        tv_ticker = f"NSE:{sanitized}"
+        tv_to_orig[tv_ticker] = sym
+        tickers.append(tv_ticker)
+
+    payload = {
+        "symbols": {
+            "tickers": tickers,
+            "query": {"types": []},
+        },
+        "columns": [
+            "close",
+            "change",
+            "RSI",
+            "price_52_week_high",
+            "EMA20",
+            "ATR",
+            "SMA20",
+        ],
+    }
+
+    quotes: dict[str, dict] = {}
+    try:
+        req = urllib.request.Request(
+            "https://scanner.tradingview.com/india/scan",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (compatible; MarketSignalsHub/1.0)",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        for row in body.get("data", []):
+            tv_sym = str(row.get("s", "")).strip().upper()
+            orig_sym = tv_to_orig.get(tv_sym, tv_sym.replace("NSE:", ""))
+            vals = row.get("d", []) or []
+            if len(vals) < 7:
+                vals = list(vals) + [None] * (7 - len(vals))
+            ltp = _safe_float(vals[0], 0.0)
+            chg_pct = _safe_float(vals[1], 0.0)
+            rsi_14 = _safe_float(vals[2], 0.0)
+            high_52w = _safe_float(vals[3], 0.0)
+            ema_20 = _safe_float(vals[4], 0.0)
+            atr_14 = _safe_float(vals[5], 0.0)
+            sma_20 = _safe_float(vals[6], 0.0)
+            quotes[orig_sym] = {
+                "ltp": round(ltp, 2),
+                "change_pct": round(chg_pct, 2),
+                "rsi": round(rsi_14, 1),
+                "high_52w": round(high_52w, 2),
+                "ema20": round(ema_20, 2),
+                "atr": round(atr_14, 2),
+                "sma20": round(sma_20, 2),
+            }
+    except Exception:
+        pass
+    return quotes
+
+
+def _ensure_watchlist_discovery_meta(
+    symbols: list[str],
+    unified_df: pd.DataFrame,
+    live_quotes: dict[str, dict],
+    force_sheet_sync: bool = False,
+) -> dict[str, dict]:
+    disk_meta = load_json_store(WATCHLIST_META_FILE, {})
+    if not isinstance(disk_meta, dict):
+        disk_meta = {}
+    session_meta = st.session_state.get("watchlist_meta", {})
+    if not isinstance(session_meta, dict):
+        session_meta = {}
+
+    meta_map: dict[str, dict] = {**disk_meta, **session_meta}
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    today_iso = datetime.now().strftime("%Y-%m-%d")
+    meta_changed = False
+
+    for sym in symbols:
+        existing = dict(meta_map.get(sym, {}))
+        disc_px = _safe_float(existing.get("Discovered_Price", 0.0))
+        disc_dt = str(existing.get("Discovered_Date", "")).strip()
+        prim_scr = str(existing.get("Primary_Screener", "")).strip()
+        prev_ltp = _safe_float(existing.get("Latest_LTP", 0.0))
+
+        sym_events = (
+            unified_df[unified_df["Symbol"] == sym].copy()
+            if unified_df is not None and not unified_df.empty
+            else pd.DataFrame()
+        )
+        live_q = live_quotes.get(sym, {})
+        live_ltp = _safe_float(live_q.get("ltp", 0.0))
+
+        # Populate primary screener from highest-ranked trigger if missing
+        if not prim_scr:
+            if not sym_events.empty:
+                valid_ranks = sorted(
+                    {int(r) for r in sym_events["Rank"].dropna().tolist()}
+                )
+                if valid_ranks:
+                    prim_scr = RANK_META_BY_NUM[valid_ranks[0]]["compact_label"]
+                else:
+                    prim_scr = str(sym_events.iloc[0].get("Category", "")).strip() or "Manual"
+            else:
+                prim_scr = "Manual"
+            meta_changed = True
+
+        # Populate discovered date if missing
+        if not disc_dt:
+            if not sym_events.empty:
+                valid_dates = sorted(
+                    d for d in sym_events["Date"].dropna().unique().tolist() if str(d).strip()
+                )
+                disc_dt = valid_dates[0] if valid_dates else today_iso
+            else:
+                disc_dt = today_iso
+            meta_changed = True
+
+        # Populate discovered price if missing
+        if disc_px <= 0:
+            if not sym_events.empty:
+                sorted_ev = sym_events.sort_values(by=["Date"], ascending=[True])
+                px_candidates = [
+                    _safe_float(v, 0.0) for v in sorted_ev["LTP"].tolist() if _safe_float(v, 0.0) > 0
+                ]
+                if px_candidates:
+                    disc_px = round(px_candidates[0], 2)
+            if disc_px <= 0 and live_ltp > 0:
+                disc_px = round(live_ltp, 2)
+            if disc_px > 0:
+                meta_changed = True
+
+        # Resolve latest LTP (live TV quote preferred, fallback to latest sheet LTP / discovered price)
+        resolved_ltp = live_ltp
+        if resolved_ltp <= 0 and not sym_events.empty:
+            sorted_latest = sym_events.sort_values(by=["Date"], ascending=[False])
+            px_latest = [
+                _safe_float(v, 0.0) for v in sorted_latest["LTP"].tolist() if _safe_float(v, 0.0) > 0
+            ]
+            if px_latest:
+                resolved_ltp = round(px_latest[0], 2)
+        if resolved_ltp <= 0:
+            resolved_ltp = prev_ltp if prev_ltp > 0 else disc_px
+
+        if abs(resolved_ltp - prev_ltp) >= 0.01 and resolved_ltp > 0:
+            meta_changed = True
+
+        meta_map[sym] = {
+            "Discovered_Price": round(disc_px, 2),
+            "Discovered_Date": disc_dt,
+            "Primary_Screener": prim_scr,
+            "Latest_LTP": round(resolved_ltp, 2),
+            "Updated_At": now_str if (meta_changed or force_sheet_sync) else str(existing.get("Updated_At", now_str)),
+        }
+
+    st.session_state["watchlist_meta"] = meta_map
+    save_json_store(WATCHLIST_META_FILE, meta_map)
+
+    if force_sheet_sync or meta_changed:
+        save_watchlist_synced(symbols, meta_map)
+
+    return meta_map
+
+
+def _compute_screener_mandate_plan(
+    rank: int | None,
+    screener_label: str,
+    entry_price: float,
+    sheet_sl: float = 0.0,
+    atr_14: float = 0.0,
+    sma_20: float = 0.0,
+    ema_20: float = 0.0,
+) -> dict:
+    """
+    Computes exact ₹500 Mandate position sizing for a specific screener:
+      Net Price Risk = ₹450.00 + ₹50.00 Buffer = Max ₹500.00 Loss
+      Shares = floor(450.0 / (Entry - SL))
+    """
+    entry = float(entry_price or 0.0)
+    if entry <= 0:
+        return {
+            "screener": screener_label,
+            "entry": 0.0,
+            "sl": 0.0,
+            "risk_pct": 0.0,
+            "target": 0.0,
+            "shares": 0,
+            "cap_req": 0.0,
+            "max_loss": 0.0,
+            "gain_2r": 0.0,
+        }
+
+    net_risk_budget = 450.0
+    buffer_rs = 50.0
+
+    # Anchor to sheet's structural SL if valid below current LTP; otherwise ATR-based / default
+    if sheet_sl > 0 and sheet_sl < entry:
+        raw_sl = sheet_sl
+    elif atr_14 > 0:
+        atr_mult = 1.0 if rank == 2 else 1.25
+        raw_sl = entry - (atr_mult * atr_14)
+    else:
+        default_pct = 0.0125 if rank == 2 else 0.0200
+        raw_sl = entry * (1.0 - default_pct)
+
+    raw_risk_pct = (entry - raw_sl) / entry
+
+    if rank == 2:
+        # Rank #2 (Institutional Swing): [1.00%, 1.50%] stop distance and +2.40% target
+        clamped_pct = min(max(raw_risk_pct, 0.0100), 0.0150)
+        sl = round(entry * (1.0 - clamped_pct), 2)
+        risk_per_share = max(entry - sl, 0.01)
+        target = round(entry * 1.0240, 2)
+    elif rank == 8:
+        # Rank #8 (MTF RSI Low): [0.70%, 4.50%] structural stop and max(2R, 20-DMA magnet) target
+        clamped_pct = min(max(raw_risk_pct, 0.0070), 0.0450)
+        sl = round(entry * (1.0 - clamped_pct), 2)
+        risk_per_share = max(entry - sl, 0.01)
+        target_2r = entry + (2.0 * risk_per_share)
+        magnet_20dma = sma_20 if sma_20 > entry else (ema_20 if ema_20 > entry else 0.0)
+        target = round(max(target_2r, magnet_20dma), 2)
+    else:
+        # Ranks #1, #3-#7, #9: [0.70%, 4.50%] structural stop and 1:2.0 R:R (2R, min +2.40%) target
+        clamped_pct = min(max(raw_risk_pct, 0.0070), 0.0450)
+        sl = round(entry * (1.0 - clamped_pct), 2)
+        risk_per_share = max(entry - sl, 0.01)
+        target_2r = entry + (2.0 * risk_per_share)
+        target = round(max(target_2r, entry * 1.0240), 2)
+
+    risk_per_share = max(entry - sl, 0.01)
+    shares = int(math.floor(net_risk_budget / risk_per_share))
+    cap_req = shares * entry
+    max_loss = (shares * risk_per_share + buffer_rs) if shares > 0 else 0.0
+    gain_2r = shares * max(target - entry, 0.0)
+
+    return {
+        "screener": screener_label,
+        "entry": round(entry, 2),
+        "sl": sl,
+        "risk_pct": round(((entry - sl) / entry) * 100.0, 2),
+        "target": target,
+        "shares": shares,
+        "cap_req": round(cap_req, 2),
+        "max_loss": round(max_loss, 2),
+        "gain_2r": round(gain_2r, 2),
+    }
 
 
 def _render_tv_stock_chip(
@@ -1625,6 +2139,7 @@ def _build_unified_events(
                     "Category": cat,
                     "Action": str(r.get("Action", "")).strip(),
                     "LTP": _safe_float(r.get("LTP", 0.0)),
+                    "SL": _safe_float(r.get("SL", 0.0)),
                     "Rank": rk,
                 })
 
@@ -1636,6 +2151,9 @@ def _build_unified_events(
             px = _safe_float(
                 r.get("Close", r.get("LTP", r.get("Price", 0.0))), 0.0
             )
+            sl_val = _safe_float(
+                r.get("SL", r.get("Stop Loss", r.get("Stop_Loss", 0.0))), 0.0
+            )
             if sym and dt:
                 rk = _map_signal_to_power_rank("Live Stream", cat)
                 rows.append({
@@ -1645,6 +2163,7 @@ def _build_unified_events(
                     "Category": f"Live: {cat}",
                     "Action": str(r.get("Action", cat)).strip(),
                     "LTP": px,
+                    "SL": sl_val,
                     "Rank": rk,
                 })
 
@@ -1662,6 +2181,9 @@ def _build_unified_events(
                 r.get("Legends Action Plan", r.get("Action", ""))
             ).strip()
             px = _safe_float(r.get("LTP", 0.0))
+            sl_val = _safe_float(
+                r.get("SL", r.get("Stop Loss", r.get("Stop_Loss", 0.0))), 0.0
+            )
             if sym and dt:
                 rk = _map_signal_to_power_rank("Institutional Swing", cat)
                 rows.append({
@@ -1671,12 +2193,13 @@ def _build_unified_events(
                     "Category": cat,
                     "Action": act,
                     "LTP": px,
+                    "SL": sl_val,
                     "Rank": rk,
                 })
 
     if not rows:
         return pd.DataFrame(
-            columns=["Date", "Symbol", "Source", "Category", "Action", "LTP", "Rank"]
+            columns=["Date", "Symbol", "Source", "Category", "Action", "LTP", "SL", "Rank"]
         )
     return pd.DataFrame(rows)
 
@@ -1684,6 +2207,9 @@ def _build_unified_events(
 # ------------------------------------------------------------------------------
 # Session State & Data Load
 # ------------------------------------------------------------------------------
+if "watchlist_meta" not in st.session_state:
+    st.session_state.watchlist_meta = load_json_store(WATCHLIST_META_FILE, {})
+
 if "watchlist" not in st.session_state:
     st.session_state.watchlist = load_watchlist_synced()
 
@@ -1699,9 +2225,13 @@ if "wl_editing_note_for" not in st.session_state:
 if "selected_note_viewer_sym" not in st.session_state:
     st.session_state.selected_note_viewer_sym = None
 
+if "wl_force_sync_flag" not in st.session_state:
+    st.session_state.wl_force_sync_flag = False
+
 df_all = load_signals()
 df_live_all, live_stream_err = load_live_stream()
 df_inst_all, inst_sheet_err = load_sector_quant()
+unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
 
 st.markdown("## 📊 Market Signals Hub")
 
@@ -1866,28 +2396,27 @@ st.components.v1.html(
 today_iso_str = datetime.now().strftime("%Y-%m-%d")
 today_date_obj = datetime.now().date()
 
-# Tab order: Summary (1st), Live Stream (2nd), Signals (3rd), Institutional Swing (4th), Watchlist (5th), Notes (6th)
+# Tab order with Icons: Dashboard, Live Stream, Signals, Institutional Swing, Watchlist, Notes
 (
-    tab_summary,
+    tab_dashboard,
     tab_live_stream,
     tab_signals,
     tab_institutional,
     tab_watchlist,
     tab_notes,
 ) = st.tabs([
-    "Summary",
-    f"Live Stream ({len(df_live_all)})",
-    f"Signals ({len(df_all)})",
-    f"Institutional Swing ({len(df_inst_all)})",
-    f"Watchlist ({len(st.session_state.watchlist)})",
-    f"Notes ({len(st.session_state.notes)})",
+    "🎯 Dashboard",
+    f"📡 Live Stream ({len(df_live_all)})",
+    f"⚡ Signals ({len(df_all)})",
+    f"🏛️ Institutional Swing ({len(df_inst_all)})",
+    f"⭐ Watchlist ({len(st.session_state.watchlist)})",
+    f"📝 Notes ({len(st.session_state.notes)})",
 ])
 
 # ==============================================================================
-# TAB 1: SUMMARY (CONFLUENCE & RELAYS LEFT | POWER RANKING RIGHT)
+# TAB 1: 🎯 DASHBOARD (CONFLUENCE & RELAYS LEFT | POWER RANKING RIGHT)
 # ==============================================================================
-with tab_summary:
-    unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
+with tab_dashboard:
     available_summary_dates = sorted(
         {
             d
@@ -2256,7 +2785,7 @@ with tab_summary:
         )
 
 # ==============================================================================
-# TAB 2: LIVE STREAM (DEFAULT: TODAY'S DATE ONLY & "MACD" CATEGORY ONLY)
+# TAB 2: 📡 LIVE STREAM (DEFAULT: TODAY'S DATE ONLY & "MACD" CATEGORY ONLY)
 # ==============================================================================
 with tab_live_stream:
     if live_stream_err:
@@ -2522,7 +3051,7 @@ with tab_live_stream:
                 st.rerun()
 
 # ==============================================================================
-# TAB 3: SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
+# TAB 3: ⚡ SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
 # ==============================================================================
 with tab_signals:
     if not df_all.empty:
@@ -2798,7 +3327,7 @@ with tab_signals:
                     st.rerun()
 
 # ==============================================================================
-# TAB 4: INSTITUTIONAL SWING (FROM GOOGLE SHEET TAB "Sector_Quant")
+# TAB 4: 🏛️ INSTITUTIONAL SWING (FROM GOOGLE SHEET TAB "Sector_Quant")
 # ==============================================================================
 with tab_institutional:
     st.markdown("### 🏛️ Institutional Swing (Sector_Quant)")
@@ -2943,127 +3472,306 @@ with tab_institutional:
                 st.rerun()
 
 # ==============================================================================
-# TAB 5: WATCHLIST
+# TAB 5: ⭐ WATCHLIST (COMPACT 2-COLUMN COMMAND GRID + LIVE TV LTP + ₹500 MANDATE)
 # ==============================================================================
 with tab_watchlist:
-    st.markdown("### ⭐ Shortlisted Watchlist")
-
     if not st.session_state.watchlist:
         st.info(
-            "Your watchlist is empty. Check Watchlist in Signals, Live Stream, or Institutional Swing to shortlist symbols."
+            "Your watchlist is empty. Check Watchlist in Dashboard, Signals, Live Stream, or Institutional Swing to shortlist symbols."
         )
     else:
-        unique_wl_syms = list(dict.fromkeys([str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]))
-        wl_set = set(unique_wl_syms)
-
-        sig_by_sym: dict[str, pd.DataFrame] = {}
-        if not df_all.empty and "Symbol" in df_all.columns:
-            sig_wl = df_all[df_all["Symbol"].str.upper().isin(wl_set)].sort_values(
-                by=["Date", "Time"], ascending=[False, False]
+        unique_wl_syms = list(
+            dict.fromkeys(
+                [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
             )
-            for s_key, grp in sig_wl.groupby(sig_wl["Symbol"].str.upper(), sort=False):
-                sig_by_sym[str(s_key)] = grp
+        )
 
-        live_by_sym: dict[str, pd.DataFrame] = {}
-        if not df_live_all.empty and "Symbol" in df_live_all.columns:
-            live_tmp = df_live_all.copy()
-            live_tmp["_clean_sym"] = live_tmp["Symbol"].apply(
-                _extract_symbol_from_link
+        # Single batch TradingView India Scanner call for all Watchlist symbols
+        live_tv_quotes = _fetch_live_tv_quotes(tuple(sorted(unique_wl_syms)))
+
+        # Persist / reconcile Discovered_Price, Discovered_Date, Primary_Screener, Latest_LTP
+        force_sync_now = bool(st.session_state.pop("wl_force_sync_flag", False))
+        wl_meta_map = _ensure_watchlist_discovery_meta(
+            unique_wl_syms,
+            unified_df,
+            live_tv_quotes,
+            force_sheet_sync=force_sync_now,
+        )
+
+        # Build card models with screener confluence counts & per-screener ₹500 Mandate plans
+        card_records: list[dict] = []
+        in_profit_count = 0
+        move_pcts: list[float] = []
+
+        for sym in unique_wl_syms:
+            m_info = wl_meta_map.get(sym, {})
+            tv_q = live_tv_quotes.get(sym, {})
+
+            disc_px = _safe_float(m_info.get("Discovered_Price", 0.0))
+            disc_dt = str(m_info.get("Discovered_Date", "")).strip()
+            latest_ltp = _safe_float(
+                tv_q.get("ltp", 0.0), _safe_float(m_info.get("Latest_LTP", 0.0))
             )
-            live_wl = live_tmp[live_tmp["_clean_sym"].isin(wl_set)]
-            for s_key, grp in live_wl.groupby("_clean_sym", sort=False):
-                live_by_sym[str(s_key)] = grp.drop(columns=["_clean_sym"])
+            if latest_ltp <= 0:
+                latest_ltp = disc_px
 
-        for wl_idx, sym in enumerate(unique_wl_syms):
-            sig_matches = sig_by_sym.get(sym, pd.DataFrame())
-            live_matches = live_by_sym.get(sym, pd.DataFrame())
+            delta_rs = (latest_ltp - disc_px) if (disc_px > 0 and latest_ltp > 0) else 0.0
+            delta_pct = ((delta_rs / disc_px) * 100.0) if (disc_px > 0 and latest_ltp > 0) else 0.0
+            if disc_px > 0 and latest_ltp > 0:
+                move_pcts.append(delta_pct)
+                if delta_rs > 0:
+                    in_profit_count += 1
 
-            cat_counts: dict[str, int] = {}
-            total_occurrences = 0
+            # Collect distinct ranked screeners triggered for this symbol + latest structural SL per rank
+            sym_ev = (
+                unified_df[unified_df["Symbol"] == sym].copy()
+                if not unified_df.empty
+                else pd.DataFrame()
+            )
+            rank_to_sl: dict[int, float] = {}
+            if not sym_ev.empty:
+                sym_ev_sorted = sym_ev.sort_values(by=["Date"], ascending=[False])
+                for _, er in sym_ev_sorted.iterrows():
+                    rk_val = er.get("Rank")
+                    if pd.isna(rk_val):
+                        continue
+                    rk_int = int(rk_val)
+                    sl_v = _safe_float(er.get("SL", 0.0))
+                    if rk_int not in rank_to_sl:
+                        rank_to_sl[rk_int] = sl_v
+                    elif rank_to_sl[rk_int] <= 0 and sl_v > 0:
+                        rank_to_sl[rk_int] = sl_v
 
-            if not sig_matches.empty:
-                for _, mr in sig_matches.iterrows():
-                    s_name = (
-                        str(mr.get("Strategy", "")).strip() or "Uncategorized"
+            triggered_ranks = sorted(rank_to_sl.keys())
+            is_gold_confluence = len(triggered_ranks) >= 2
+
+            atr_14 = _safe_float(tv_q.get("atr", 0.0))
+            ema_20 = _safe_float(tv_q.get("ema20", 0.0))
+            sma_20 = _safe_float(tv_q.get("sma20", 0.0))
+
+            plans: list[dict] = []
+            if triggered_ranks:
+                for rk in triggered_ranks:
+                    lbl = RANK_META_BY_NUM[rk]["compact_label"]
+                    plans.append(
+                        _compute_screener_mandate_plan(
+                            rank=rk,
+                            screener_label=lbl,
+                            entry_price=latest_ltp,
+                            sheet_sl=rank_to_sl.get(rk, 0.0),
+                            atr_14=atr_14,
+                            sma_20=sma_20,
+                            ema_20=ema_20,
+                        )
                     )
-                    cat_counts[s_name] = cat_counts.get(s_name, 0) + 1
-                    total_occurrences += 1
-
-            if not live_matches.empty:
-                for _, lr in live_matches.iterrows():
-                    c_name = (
-                        str(lr.get("Category", "")).strip() or "Uncategorized"
+            else:
+                prim_lbl = str(m_info.get("Primary_Screener", "")).strip() or "Manual"
+                plans.append(
+                    _compute_screener_mandate_plan(
+                        rank=None,
+                        screener_label=prim_lbl,
+                        entry_price=latest_ltp,
+                        sheet_sl=0.0,
+                        atr_14=atr_14,
+                        sma_20=sma_20,
+                        ema_20=ema_20,
                     )
-                    live_cat = f"Live: {c_name}"
-                    cat_counts[live_cat] = cat_counts.get(live_cat, 0) + 1
-                    total_occurrences += 1
+                )
 
-            has_existing_note = bool(str(st.session_state.notes.get(sym, "")).strip())
+            card_records.append({
+                "sym": sym,
+                "is_gold": is_gold_confluence,
+                "screener_count": len(triggered_ranks),
+                "best_rank": triggered_ranks[0] if triggered_ranks else 99,
+                "disc_px": disc_px,
+                "disc_dt": disc_dt,
+                "latest_ltp": latest_ltp,
+                "delta_rs": delta_rs,
+                "delta_pct": delta_pct,
+                "tv_q": tv_q,
+                "plans": plans,
+            })
 
-            with st.container(border=True):
-                c_left, c_right = st.columns([4.4, 1.6])
-                with c_left:
-                    if not sig_matches.empty:
-                        row = sig_matches.iloc[0]
-                        st.markdown(
-                            f"**{sym}** — `{row['Strategy']}` | **{row['Action']}** | "
-                            f"LTP: **₹{row['LTP']:,.2f}** | SL: **₹{row['SL']:,.2f}** ({row['Risk_Pct']:.1f}%) | "
-                            f"R²: **{row['R2']:.2f}** | RSI: **{row['RSI']:.0f}**"
-                        )
-                        st.caption(
-                            f"Date: {row['Date']} ({row['Time']}) | Dist to 52WH: {row['Dist_Pct']:.1f}% ({row['52W_Date']}) | "
-                            f"Turnover: ₹{row['Turnover']:.1f} Cr | Vol: {row['Vol']:,} vs 1W Avg: {row['1W_Vol']:,} | [TradingView Chart]({row['Chart']})"
-                        )
-                    elif not live_matches.empty:
-                        lrow = live_matches.iloc[0]
-                        tv_url = (
-                            str(lrow.get("Symbol", "")).strip()
-                            or _build_tv_link(sym)
-                        )
-                        st.markdown(
-                            f"**{sym}** — `{lrow.get('Category', '')}`"
-                            + (
-                                f" | **{lrow.get('Action', '')}**"
-                                if str(lrow.get("Action", "")).strip()
-                                else ""
-                            )
-                        )
-                        st.caption(
-                            f"Date: {lrow.get('Date', '')} | [TradingView Chart]({tv_url})"
-                        )
-                    else:
-                        tv_url = _build_tv_link(sym)
-                        st.markdown(f"**{sym}**")
-                        st.caption(f"[TradingView Chart]({tv_url})")
+        # Sort Gold Confluence stocks (2+ screeners) to the top, then by screener count, best rank, and symbol
+        card_records.sort(
+            key=lambda x: (
+                0 if x["is_gold"] else 1,
+                -x["screener_count"],
+                x["best_rank"],
+                x["sym"],
+            )
+        )
 
-                    if cat_counts:
-                        cat_summary_str = " · ".join(
-                            f"{c_lbl} ({cnt})" for c_lbl, cnt in cat_counts.items()
-                        )
-                        st.caption(
-                            f"**Included in ({total_occurrences}):** {cat_summary_str}"
-                        )
+        gold_count = sum(1 for c in card_records if c["is_gold"])
+        avg_move_pct = (sum(move_pcts) / len(move_pcts)) if move_pcts else 0.0
+        avg_move_cls = "hnr-kpi-green" if avg_move_pct >= 0 else "hnr-kpi-red"
+        avg_move_sign = "+" if avg_move_pct > 0 else ""
 
-                    if has_existing_note and st.session_state.wl_editing_note_for != sym:
-                        first_line = str(st.session_state.notes.get(sym, "")).splitlines()[0]
-                        st.caption(f"📝 **Note:** {first_line[:110]}")
+        # Top Control Row: Global Refresh Button + Executive KPI Bar
+        wl_hdr_btn_col, wl_hdr_kpi_col = st.columns([1.45, 3.55], gap="small")
+        with wl_hdr_btn_col:
+            if st.button(
+                "🔄 Refresh Live LTP & Recompute Sizing",
+                type="primary",
+                use_container_width=True,
+                key="btn_wl_refresh_live_sizing",
+            ):
+                _fetch_live_tv_quotes.clear()
+                st.session_state["wl_force_sync_flag"] = True
+                st.rerun()
 
-                with c_right:
-                    b_note_col, b_del_col = st.columns(2, gap="small")
-                    with b_note_col:
+        with wl_hdr_kpi_col:
+            st.markdown(
+                f"""
+                <div class="hnr-kpi-bar">
+                  <div class="hnr-kpi-group">
+                    <span class="hnr-kpi-item">⭐ Shortlisted: <span class="hnr-kpi-num">{len(card_records)}</span></span>
+                    <span class="hnr-kpi-item">⚡ Gold Confluence (2+): <span class="hnr-kpi-gold">{gold_count}</span></span>
+                    <span class="hnr-kpi-item">📈 In Profit vs Discovered: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
+                    <span class="hnr-kpi-item">📊 Avg Move: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
+                  </div>
+                  <div style="font-size:0.66rem;color:#cbd5e1;">
+                    ₹500 Mandate: ₹450 Risk + ₹50 Buffer
+                  </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        # Render 2-Column Side-by-Side Command Card Grid
+        for row_start in range(0, len(card_records), 2):
+            grid_cols = st.columns(2, gap="small")
+            for col_offset in range(2):
+                rec_idx = row_start + col_offset
+                if rec_idx >= len(card_records):
+                    break
+                rec = card_records[rec_idx]
+                sym = rec["sym"]
+                tv_q = rec["tv_q"]
+                tv_url = _build_tv_link(sym)
+                has_existing_note = bool(str(st.session_state.notes.get(sym, "")).strip())
+
+                card_cls = "wl-cmd-card wl-cmd-card-gold" if rec["is_gold"] else "wl-cmd-card"
+                gold_badge_html = (
+                    f"<span class='wl-gold-badge'>⚡ {rec['screener_count']}x CONFLUENCE</span>"
+                    if rec["is_gold"]
+                    else ""
+                )
+
+                # Compact live technical indicators pill (Intraday %, RSI, Dist to 52WH)
+                tech_bits: list[str] = []
+                if tv_q:
+                    day_chg = _safe_float(tv_q.get("change_pct", 0.0))
+                    day_clr = "#15803d" if day_chg >= 0 else "#b91c1c"
+                    day_sgn = "+" if day_chg > 0 else ""
+                    tech_bits.append(f"<span style='color:{day_clr};'>1D {day_sgn}{day_chg:.1f}%</span>")
+                    rsi_v = _safe_float(tv_q.get("rsi", 0.0))
+                    if rsi_v > 0:
+                        tech_bits.append(f"RSI {rsi_v:.0f}")
+                    h52 = _safe_float(tv_q.get("high_52w", 0.0))
+                    if h52 > 0 and rec["latest_ltp"] > 0:
+                        dist_52 = abs(((rec["latest_ltp"] - h52) / h52) * 100.0)
+                        tech_bits.append(f"52WH -{dist_52:.1f}%")
+                    atr_v = _safe_float(tv_q.get("atr", 0.0))
+                    if atr_v > 0:
+                        tech_bits.append(f"ATR {atr_v:.1f}")
+                tech_html = " · ".join(tech_bits)
+
+                # Price & Performance Strip
+                disc_mmdd = rec["disc_dt"][5:10] if len(rec["disc_dt"]) >= 10 else (rec["disc_dt"] or "--")
+                disc_px_str = f"₹{rec['disc_px']:,.2f}" if rec["disc_px"] > 0 else "—"
+                ltp_str = f"₹{rec['latest_ltp']:,.2f}" if rec["latest_ltp"] > 0 else "—"
+                d_rs = rec["delta_rs"]
+                d_pct = rec["delta_pct"]
+                if d_rs > 0.005:
+                    delta_cls = "wl-delta-pill wl-delta-pos"
+                    delta_txt = f"Δ +{d_rs:,.2f} (+{d_pct:.2f}%)"
+                elif d_rs < -0.005:
+                    delta_cls = "wl-delta-pill wl-delta-neg"
+                    delta_txt = f"Δ {d_rs:,.2f} ({d_pct:.2f}%)"
+                else:
+                    delta_cls = "wl-delta-pill wl-delta-flat"
+                    delta_txt = "Δ 0.00 (0.00%)"
+
+                # 8-Column Per-Screener ₹500 Mandate Position Sizing Mini-Table
+                sizing_rows_html: list[str] = []
+                for pl in rec["plans"]:
+                    cap_str = f"₹{_format_indian_number_str(str(int(round(pl['cap_req']))))}" if pl["cap_req"] > 0 else "—"
+                    max_loss_str = f"₹{pl['max_loss']:,.0f}" if pl["max_loss"] > 0 else "—"
+                    gain_2r_str = f"₹{pl['gain_2r']:,.0f}" if pl["gain_2r"] > 0 else "—"
+                    sizing_rows_html.append(
+                        f"<tr>"
+                        f"<td style='font-weight:700;'>{html.escape(pl['screener'])}</td>"
+                        f"<td>₹{pl['entry']:,.2f}</td>"
+                        f"<td class='wl-sl-txt'>₹{pl['sl']:,.2f} ({pl['risk_pct']:.2f}%)</td>"
+                        f"<td class='wl-tgt-txt'>₹{pl['target']:,.2f}</td>"
+                        f"<td class='wl-qty-txt'>{pl['shares']}</td>"
+                        f"<td>{cap_str}</td>"
+                        f"<td class='wl-sl-txt'>{max_loss_str}</td>"
+                        f"<td class='wl-tgt-txt'>{gain_2r_str}</td>"
+                        f"</tr>"
+                    )
+
+                note_preview_html = ""
+                if has_existing_note and st.session_state.wl_editing_note_for != sym:
+                    first_line = str(st.session_state.notes.get(sym, "")).splitlines()[0]
+                    note_preview_html = (
+                        f"<div class='wl-note-preview'>📝 {html.escape(first_line[:95])}</div>"
+                    )
+
+                with grid_cols[col_offset]:
+                    st.markdown(
+                        f"""
+                        <div class="{card_cls}">
+                          <div class="wl-cmd-top">
+                            <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
+                              <a class="wl-sym-link" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(sym)} ↗</a>
+                              {gold_badge_html}
+                            </div>
+                            <div class="wl-meta-pills">{tech_html}</div>
+                          </div>
+                          <div class="wl-price-strip">
+                            <span>📌 Discovered ({html.escape(disc_mmdd)}): <b>{disc_px_str}</b> → 📡 Latest LTP: <b>{ltp_str}</b></span>
+                            <span class="{delta_cls}">{html.escape(delta_txt)}</span>
+                          </div>
+                          <table class="wl-sizing-table">
+                            <thead>
+                              <tr>
+                                <th>Screener Logic</th>
+                                <th>Entry</th>
+                                <th>SL (Risk%)</th>
+                                <th>2R Target</th>
+                                <th>Shares</th>
+                                <th>Cap Req</th>
+                                <th>Max Loss</th>
+                                <th>2R Gain</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {''.join(sizing_rows_html)}
+                            </tbody>
+                          </table>
+                          {note_preview_html}
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                    act_c1, act_c2, _ = st.columns([1.15, 1.05, 2.8], gap="small")
+                    with act_c1:
                         note_btn_label = "📝 Edit Note" if has_existing_note else "📝 Add Note"
                         if st.button(
                             note_btn_label,
-                            key=f"wl_add_note_{wl_idx}_{sym}",
+                            key=f"wl_add_note_{rec_idx}_{sym}",
                             use_container_width=True,
                         ):
                             st.session_state.wl_editing_note_for = (
                                 None if st.session_state.wl_editing_note_for == sym else sym
                             )
-                    with b_del_col:
+                    with act_c2:
                         if st.button(
-                            "🗑️ Delete",
-                            key=f"wl_delete_card_{wl_idx}_{sym}",
+                            "🗑️ Remove",
+                            key=f"wl_delete_card_{rec_idx}_{sym}",
                             use_container_width=True,
                         ):
                             toggle_watchlist_symbol(sym)
@@ -3071,49 +3779,49 @@ with tab_watchlist:
                                 st.session_state.wl_editing_note_for = None
                             st.rerun()
 
-                if st.session_state.wl_editing_note_for == sym:
-                    existing_txt = st.session_state.notes.get(sym, "")
-                    wl_note_draft = st.text_area(
-                        f"Note for {sym}",
-                        value=existing_txt,
-                        height=140,
-                        placeholder="Enter trade plan, entry trigger, SL, target, or thesis...",
-                        label_visibility="collapsed",
-                        key=f"wl_note_textarea_{wl_idx}_{sym}",
-                    )
-                    n_save, n_clear, n_cancel = st.columns([1, 1, 1])
-                    if n_save.button(
-                        "Save Note",
-                        type="primary",
-                        key=f"wl_save_note_{wl_idx}_{sym}",
-                        use_container_width=True,
-                    ):
-                        if wl_note_draft.strip():
-                            st.session_state.notes[sym] = wl_note_draft.strip()
-                        else:
+                    if st.session_state.wl_editing_note_for == sym:
+                        existing_txt = st.session_state.notes.get(sym, "")
+                        wl_note_draft = st.text_area(
+                            f"Note for {sym}",
+                            value=existing_txt,
+                            height=130,
+                            placeholder="Enter trade plan, entry trigger, SL, target, or thesis...",
+                            label_visibility="collapsed",
+                            key=f"wl_note_textarea_{rec_idx}_{sym}",
+                        )
+                        n_save, n_clear, n_cancel = st.columns([1, 1, 1], gap="small")
+                        if n_save.button(
+                            "Save Note",
+                            type="primary",
+                            key=f"wl_save_note_{rec_idx}_{sym}",
+                            use_container_width=True,
+                        ):
+                            if wl_note_draft.strip():
+                                st.session_state.notes[sym] = wl_note_draft.strip()
+                            else:
+                                st.session_state.notes.pop(sym, None)
+                            save_notes_synced(st.session_state.notes)
+                            st.session_state.wl_editing_note_for = None
+                            st.rerun()
+                        if n_clear.button(
+                            "Clear Note",
+                            key=f"wl_clear_note_{rec_idx}_{sym}",
+                            use_container_width=True,
+                        ):
                             st.session_state.notes.pop(sym, None)
-                        save_notes_synced(st.session_state.notes)
-                        st.session_state.wl_editing_note_for = None
-                        st.rerun()
-                    if n_clear.button(
-                        "Clear Note",
-                        key=f"wl_clear_note_{wl_idx}_{sym}",
-                        use_container_width=True,
-                    ):
-                        st.session_state.notes.pop(sym, None)
-                        save_notes_synced(st.session_state.notes)
-                        st.session_state.wl_editing_note_for = None
-                        st.rerun()
-                    if n_cancel.button(
-                        "Close",
-                        key=f"wl_close_note_{wl_idx}_{sym}",
-                        use_container_width=True,
-                    ):
-                        st.session_state.wl_editing_note_for = None
-                        st.rerun()
+                            save_notes_synced(st.session_state.notes)
+                            st.session_state.wl_editing_note_for = None
+                            st.rerun()
+                        if n_cancel.button(
+                            "Close",
+                            key=f"wl_close_note_{rec_idx}_{sym}",
+                            use_container_width=True,
+                        ):
+                            st.session_state.wl_editing_note_for = None
+                            st.rerun()
 
 # ==============================================================================
-# TAB 6: NOTES
+# TAB 6: 📝 NOTES
 # ==============================================================================
 with tab_notes:
     st.markdown("### 📝 Saved Signal Notes")
