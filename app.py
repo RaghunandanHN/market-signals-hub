@@ -7,6 +7,7 @@ import re
 import urllib.parse
 import urllib.request
 import warnings
+import email.utils
 import xml.etree.ElementTree as ET
 
 try:
@@ -662,15 +663,15 @@ st.markdown(
         gap: 0.4rem;
       }
       .dd-sym {
-        font-size: 1.08rem;
+        font-size: 1.2rem;
         font-weight: 800;
         color: #0369a1 !important;
         text-decoration: none !important;
       }
       .dd-score-pill {
-        font-size: 0.84rem;
+        font-size: 0.94rem;
         font-weight: 800;
-        padding: 0.12rem 0.48rem;
+        padding: 0.14rem 0.55rem;
         border-radius: 9999px;
         white-space: nowrap;
       }
@@ -680,42 +681,42 @@ st.markdown(
       .dd-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 0.32rem;
-        margin-bottom: 0.38rem;
+        gap: 0.36rem;
+        margin-bottom: 0.42rem;
       }
       .dd-metric-box {
         background: #f8fafc;
         border: 1px solid #e2e8f0;
         border-radius: 6px;
-        padding: 0.28rem 0.4rem;
+        padding: 0.34rem 0.46rem;
       }
       .dd-m-lbl {
-        font-size: 0.67rem;
+        font-size: 0.78rem;
         font-weight: 700;
         text-transform: uppercase;
         color: #64748b;
         letter-spacing: 0.02em;
       }
       .dd-m-val {
-        font-size: 0.84rem;
+        font-size: 0.96rem;
         font-weight: 800;
         color: #0f172a;
-        margin-top: 0.06rem;
+        margin-top: 0.08rem;
         font-variant-numeric: tabular-nums;
       }
       .dd-m-sub {
-        font-size: 0.7rem;
+        font-size: 0.82rem;
         color: #475569;
-        margin-top: 0.04rem;
+        margin-top: 0.05rem;
       }
       .dd-badge {
         display: inline-block;
-        padding: 0.04rem 0.32rem;
+        padding: 0.06rem 0.38rem;
         border-radius: 4px;
-        font-size: 0.7rem;
+        font-size: 0.8rem;
         font-weight: 700;
-        margin-right: 0.22rem;
-        margin-bottom: 0.14rem;
+        margin-right: 0.24rem;
+        margin-bottom: 0.16rem;
         white-space: nowrap;
       }
       .dd-b-green { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
@@ -723,28 +724,68 @@ st.markdown(
       .dd-b-red { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
       .dd-b-blue { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
       .dd-b-slate { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+      .dd-idx-pill {
+        display: inline-block;
+        padding: 0.04rem 0.34rem;
+        border-radius: 4px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        background: #ede9fe;
+        color: #5b21b6;
+        border: 1px solid #c4b5fd;
+        margin-left: 0.26rem;
+        vertical-align: middle;
+      }
       .dd-sec-box {
         background: #f8fafc;
         border: 1px solid #e2e8f0;
         border-radius: 6px;
-        padding: 0.3rem 0.45rem;
-        margin-bottom: 0.32rem;
-        font-size: 0.78rem;
+        padding: 0.36rem 0.5rem;
+        margin-bottom: 0.36rem;
+        font-size: 0.86rem;
       }
       .dd-sec-title {
-        font-size: 0.7rem;
+        font-size: 0.8rem;
         font-weight: 800;
         text-transform: uppercase;
         color: #334155;
-        margin-bottom: 0.16rem;
+        margin-bottom: 0.2rem;
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 0.25rem;
       }
+      .dd-fund-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem 0.55rem;
+        padding-top: 0.14rem;
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: #0f172a;
+        font-variant-numeric: tabular-nums;
+      }
+      .dd-fund-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.22rem;
+        white-space: nowrap;
+      }
+      .dd-dot {
+        display: inline-block;
+        width: 9px;
+        height: 9px;
+        border-radius: 9999px;
+        flex-shrink: 0;
+      }
+      .dd-dot-green { background: #16a34a; }
+      .dd-dot-orange { background: #f97316; }
+      .dd-dot-red { background: #dc2626; }
       .dd-post-item {
-        font-size: 0.74rem;
+        font-size: 0.84rem;
         color: #1e293b;
-        padding: 0.1rem 0;
+        padding: 0.14rem 0;
         border-bottom: 1px dashed #e2e8f0;
         white-space: nowrap;
         overflow: hidden;
@@ -761,9 +802,9 @@ st.markdown(
         background: #0f172a;
         color: #f8fafc;
         border-radius: 6px;
-        padding: 0.28rem 0.5rem;
-        font-size: 0.78rem;
-        font-weight: 600;
+        padding: 0.34rem 0.55rem;
+        font-size: 0.88rem;
+        font-weight: 700;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -2413,7 +2454,7 @@ def _build_unified_events(
 
 
 # ------------------------------------------------------------------------------
-# Deep Dive Quantitative, Event-Risk & Social Sentiment Analytics Engine
+# Deep Dive Quantitative, Event-Risk, Fundamentals & Social Sentiment Engine
 # ------------------------------------------------------------------------------
 _BULLISH_LEXICON = {
     "breakout", "bullish", "buy", "accumulate", "strong", "rally", "surge",
@@ -2427,6 +2468,126 @@ _BEARISH_LEXICON = {
     "overvalued", "trap", "dilution", "pledge", "fraud", "warning", "cut",
     "down", "negative", "risk", "correction", "dump",
 }
+
+_NIFTY_50_SET = {
+    "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK",
+    "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL", "BHARTIARTL",
+    "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL", "GRASIM",
+    "HCLTECH", "HDFCBANK", "HDFCLIFE", "HEROMOTOCO", "HINDALCO",
+    "HINDUNILVR", "ICICIBANK", "INDUSINDBK", "INFY", "ITC", "JIOFIN",
+    "JSWSTEEL", "KOTAKBANK", "LT", "M&M", "MARUTI", "NESTLEIND", "NTPC",
+    "ONGC", "POWERGRID", "RELIANCE", "SBILIFE", "SHRIRAMFIN", "SBIN",
+    "SUNPHARMA", "TCS", "TATACONSUM", "TATAMOTORS", "TATASTEEL", "TECHM",
+    "TITAN", "TRENT", "ULTRACEMCO", "WIPRO",
+}
+
+_NIFTY_NEXT_50_SET = {
+    "ABB", "ADANIENSOL", "ADANIGREEN", "ADANIPOWER", "AMBUJACEM",
+    "BAJAJHLDNG", "BAJAJHFL", "BANKBARODA", "BPCL", "BOSCHLTD",
+    "BRITANNIA", "CANBK", "CGPOWER", "CHOLAFIN", "DABUR", "DIVISLAB",
+    "DLF", "DMART", "GAIL", "GODREJCP", "HAL", "HAVELLS", "HYUNDAI",
+    "ICICIGI", "ICICIPRULI", "INDHOTEL", "INDIGO", "IOC", "IRFC",
+    "JINDALSTEL", "JSWENERGY", "LICI", "LODHA", "LTIM", "MOTHERSON",
+    "NAUKRI", "PIDILITIND", "PFC", "PNB", "RECLTD", "SHREECEM",
+    "SIEMENS", "SWIGGY", "TATAPOWER", "TORNTPHARM", "TVSMOTOR",
+    "UNITDSPR", "VBL", "VEDL", "ZYDUSLIFE",
+}
+
+
+def _get_index_membership(sym: str, mcap_cr: float = 0.0) -> list[str]:
+    s = str(sym or "").strip().upper()
+    tags: list[str] = []
+    if s in _NIFTY_50_SET:
+        tags.append("NIFTY 50")
+    elif s in _NIFTY_NEXT_50_SET:
+        tags.append("NIFTY NEXT 50")
+    elif mcap_cr >= 20000:
+        tags.append("NIFTY MIDCAP 150")
+    elif mcap_cr >= 5000:
+        tags.append("NIFTY SMALLCAP 250")
+    else:
+        tags.append("NIFTY 500 / NSE")
+    return tags
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _fetch_tv_sector_industry_ranks(symbols: tuple[str, ...]) -> dict[str, dict]:
+    clean_syms = {str(s).strip().upper() for s in symbols if str(s).strip()}
+    if not clean_syms:
+        return {}
+    ranks_out: dict[str, dict] = {}
+    try:
+        payload = {
+            "filter": [{"left": "exchange", "operation": "equal", "right": "NSE"}],
+            "options": {"lang": "en"},
+            "markets": ["india"],
+            "symbols": {"query": {"types": ["stock"]}, "tickers": []},
+            "columns": ["name", "sector", "industry", "market_cap_basic"],
+            "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
+            "range": [0, 1800],
+        }
+        req = urllib.request.Request(
+            "https://scanner.tradingview.com/india/scan",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "Mozilla/5.0 (compatible; HNRQuantDeepDive/1.0)",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+
+        sec_lists: dict[str, list[str]] = {}
+        ind_lists: dict[str, list[str]] = {}
+        sym_meta: dict[str, tuple[str, str, float]] = {}
+
+        for row in body.get("data", []):
+            vals = row.get("d", []) or []
+            if len(vals) < 4:
+                continue
+            nm = str(vals[0] or "").strip().upper()
+            sec = str(vals[1] or "Unknown").strip()
+            ind = str(vals[2] or "Unknown").strip()
+            mcap_raw = _safe_float(vals[3], 0.0)
+            mcap_cr = mcap_raw / 1e7 if mcap_raw > 1e7 else mcap_raw
+            if not nm:
+                continue
+            sec_lists.setdefault(sec, []).append(nm)
+            ind_lists.setdefault(ind, []).append(nm)
+            if nm in clean_syms or nm.replace("_", "-") in clean_syms or nm.replace("_", "&") in clean_syms:
+                sym_meta[nm] = (sec, ind, mcap_cr)
+
+        for target in clean_syms:
+            san = target.replace("-", "_").replace("&", "_")
+            key_hit = target if target in sym_meta else (san if san in sym_meta else None)
+            if not key_hit:
+                continue
+            sec, ind, mcap_cr = sym_meta[key_hit]
+            s_list = sec_lists.get(sec, [])
+            i_list = ind_lists.get(ind, [])
+            s_rk = (s_list.index(key_hit) + 1) if key_hit in s_list else 0
+            i_rk = (i_list.index(key_hit) + 1) if key_hit in i_list else 0
+            ranks_out[target] = {
+                "sector": sec,
+                "industry": ind,
+                "sector_rank": f"#{s_rk}/{len(s_list)}" if s_rk > 0 else "N/A",
+                "industry_rank": f"#{i_rk}/{len(i_list)}" if i_rk > 0 else "N/A",
+                "mcap_cr": round(mcap_cr, 1),
+            }
+    except Exception:
+        pass
+    return ranks_out
+
+
+def _traffic_dot(val: float | None, good_thresh: float = 10.0, warn_thresh: float = 0.0) -> str:
+    if val is None:
+        return "<span class='dd-dot dd-dot-orange'></span>"
+    if val >= good_thresh:
+        return "<span class='dd-dot dd-dot-green'></span>"
+    if val >= warn_thresh:
+        return "<span class='dd-dot dd-dot-orange'></span>"
+    return "<span class='dd-dot dd-dot-red'></span>"
 
 
 @st.cache_data(ttl=300, show_spinner=False)
@@ -2494,6 +2655,11 @@ def _fetch_deep_dive_quant_pack(symbols: tuple[str, ...]) -> dict[str, dict]:
             "ex_div_date": "",
             "ex_div_days": None,
             "event_flags": [],
+            "qoq_rev_pct": None,
+            "yoy_rev_pct": None,
+            "profit_growth_pct": None,
+            "eps_growth_pct": None,
+            "ocf_cr": None,
         }
 
         if not sdf.empty and "Close" in sdf.columns:
@@ -2553,6 +2719,29 @@ def _fetch_deep_dive_quant_pack(symbols: tuple[str, ...]) -> dict[str, dict]:
             metrics["sector"] = str(info.get("sector") or "Unknown")
             metrics["industry"] = str(info.get("industry") or "Unknown")
 
+            if info.get("revenueGrowth") is not None:
+                metrics["yoy_rev_pct"] = round(float(info["revenueGrowth"]) * 100.0, 1)
+            if info.get("earningsGrowth") is not None:
+                metrics["profit_growth_pct"] = round(float(info["earningsGrowth"]) * 100.0, 1)
+            if info.get("earningsQuarterlyGrowth") is not None:
+                metrics["eps_growth_pct"] = round(float(info["earningsQuarterlyGrowth"]) * 100.0, 1)
+            elif metrics["profit_growth_pct"] is not None:
+                metrics["eps_growth_pct"] = metrics["profit_growth_pct"]
+            if info.get("operatingCashflow") is not None:
+                metrics["ocf_cr"] = round(float(info["operatingCashflow"]) / 1e7, 1)
+
+            try:
+                qis = tk.quarterly_income_stmt
+                if qis is not None and not qis.empty and qis.shape[1] >= 2:
+                    rev_row = next((r for r in qis.index if "total revenue" in str(r).lower() or str(r).lower() == "revenue"), None)
+                    if rev_row is not None:
+                        r0 = _safe_float(qis.loc[rev_row].iloc[0], 0.0)
+                        r1 = _safe_float(qis.loc[rev_row].iloc[1], 0.0)
+                        if r1 > 0:
+                            metrics["qoq_rev_pct"] = round(((r0 - r1) / r1) * 100.0, 1)
+            except Exception:
+                pass
+
             cal = None
             try:
                 cal = tk.calendar
@@ -2598,10 +2787,11 @@ def _fetch_deep_dive_quant_pack(symbols: tuple[str, ...]) -> dict[str, dict]:
 def _fetch_social_forum_sentiment(sym: str) -> dict:
     clean_sym = str(sym or "").strip().upper()
     posts: list[dict] = []
+    cutoff_dt = datetime.now() - timedelta(days=14)
 
     try:
         q = urllib.parse.quote(f'"{clean_sym}" (subreddit:IndianStockMarket OR subreddit:IndianStreetBets OR subreddit:IndiaInvestments)')
-        r_url = f"https://www.reddit.com/search.json?q={q}&sort=new&t=month&limit=6"
+        r_url = f"https://www.reddit.com/search.json?q={q}&sort=new&t=week&limit=6"
         req = urllib.request.Request(
             r_url,
             headers={"User-Agent": "Mozilla/5.0 (compatible; HNRQuantDeepDive/1.0)"},
@@ -2611,11 +2801,13 @@ def _fetch_social_forum_sentiment(sym: str) -> dict:
         for child in rdata.get("data", {}).get("children", [])[:5]:
             d = child.get("data", {})
             title = str(d.get("title", "")).strip()
-            sub = str(d.get("subreddit", "reddit")).strip()
             perm = str(d.get("permalink", "")).strip()
-            if title:
+            created_utc = _safe_float(d.get("created_utc", 0.0))
+            p_dt = datetime.fromtimestamp(created_utc) if created_utc > 0 else datetime.now()
+            if title and p_dt >= cutoff_dt:
                 posts.append({
-                    "source": f"r/{sub}",
+                    "date_tag": p_dt.strftime("%d %b"),
+                    "ts": p_dt.timestamp(),
                     "title": title,
                     "url": f"https://www.reddit.com{perm}" if perm else "",
                 })
@@ -2623,7 +2815,7 @@ def _fetch_social_forum_sentiment(sym: str) -> dict:
         pass
 
     try:
-        gq = urllib.parse.quote(f"{clean_sym} NSE stock OR block deal OR results")
+        gq = urllib.parse.quote(f"{clean_sym} NSE stock when:14d")
         g_url = f"https://news.google.com/rss/search?q={gq}&hl=en-IN&gl=IN&ceid=IN:en"
         req = urllib.request.Request(
             g_url,
@@ -2632,17 +2824,31 @@ def _fetch_social_forum_sentiment(sym: str) -> dict:
         with urllib.request.urlopen(req, timeout=5) as resp:
             xml_bytes = resp.read()
         root = ET.fromstring(xml_bytes)
-        for item in root.findall(".//item")[:5]:
+        for item in root.findall(".//item")[:8]:
             title = (item.findtext("title") or "").strip()
             link = (item.findtext("link") or "").strip()
+            pub_raw = (item.findtext("pubDate") or "").strip()
+            p_dt = None
+            if pub_raw:
+                try:
+                    p_dt = email.utils.parsedate_to_datetime(pub_raw).replace(tzinfo=None)
+                except Exception:
+                    p_dt = None
+            if p_dt is not None and p_dt < cutoff_dt:
+                continue
+            dt_lbl = p_dt.strftime("%d %b") if p_dt is not None else "Recent"
+            ts_val = p_dt.timestamp() if p_dt is not None else datetime.now().timestamp()
             if title:
                 posts.append({
-                    "source": "News/Buzz",
+                    "date_tag": dt_lbl,
+                    "ts": ts_val,
                     "title": title,
                     "url": link,
                 })
     except Exception:
         pass
+
+    posts.sort(key=lambda x: x.get("ts", 0.0), reverse=True)
 
     bull_hits = 0
     bear_hits = 0
@@ -2670,7 +2876,7 @@ def _fetch_social_forum_sentiment(sym: str) -> dict:
         "bear_hits": bear_hits,
         "post_count": len(posts),
         "block_deal_buzz": block_deal_buzz,
-        "posts": posts[:5],
+        "posts": posts[:4],
     }
 
 
@@ -4401,7 +4607,7 @@ with tab_watchlist:
                             st.rerun()
 
 # ==============================================================================
-# TAB 6: DEEP DIVE (EXECUTION SCORECARD, EVENT RISK & SOCIAL SENTIMENT CARDS)
+# TAB 6: DEEP DIVE (EXECUTION SCORECARD, FUNDAMENTALS, EVENT RISK & SENTIMENT)
 # ==============================================================================
 with tab_deep_dive:
     shortlisted_syms = list(
@@ -4423,24 +4629,27 @@ with tab_deep_dive:
                 key="btn_refresh_deep_dive",
             ):
                 _fetch_deep_dive_quant_pack.clear()
+                _fetch_tv_sector_industry_ranks.clear()
                 _fetch_social_forum_sentiment.clear()
                 _fetch_live_tv_quotes.clear()
                 st.rerun()
 
-        with st.spinner("Computing Execution Scorecards, Overhead Supply, Event-Risk & Social Sentiment..."):
+        with st.spinner("Computing Execution Scorecards, Sector Ranks, Fundamentals & Latest 14D Sentiment..."):
             dd_tv_quotes = _fetch_live_tv_quotes(tuple(sorted(shortlisted_syms)))
             dd_quant_map = _fetch_deep_dive_quant_pack(tuple(sorted(shortlisted_syms)))
+            dd_rank_map = _fetch_tv_sector_industry_ranks(tuple(sorted(shortlisted_syms)))
             dd_sent_map = {s: _fetch_social_forum_sentiment(s) for s in shortlisted_syms}
 
         sector_counts: dict[str, int] = {}
         for s in shortlisted_syms:
-            sec = dd_quant_map.get(s, {}).get("sector", "Unknown")
+            sec = dd_rank_map.get(s, {}).get("sector") or dd_quant_map.get(s, {}).get("sector", "Unknown")
             if sec and sec != "Unknown":
                 sector_counts[sec] = sector_counts.get(sec, 0) + 1
 
         dd_cards_data: list[dict] = []
         for sym in shortlisted_syms:
             qm = dd_quant_map.get(sym, {})
+            rm = dd_rank_map.get(sym, {})
             tv_q = dd_tv_quotes.get(sym, {})
             sent = dd_sent_map.get(sym, {"score": 0, "label": "NEUTRAL", "post_count": 0, "posts": [], "block_deal_buzz": False})
 
@@ -4463,7 +4672,7 @@ with tab_deep_dive:
                 ema_20=_safe_float(tv_q.get("ema20", 0.0)),
             )
 
-            sec_name = qm.get("sector", "Unknown")
+            sec_name = rm.get("sector") or qm.get("sector", "Unknown")
             sec_cnt = sector_counts.get(sec_name, 0)
             exec_score, mandate_fit, verdict = _score_deep_dive_execution(
                 ranks=ranks_hit,
@@ -4482,6 +4691,7 @@ with tab_deep_dive:
                 "ranks": ranks_hit,
                 "plan": plan,
                 "qm": qm,
+                "rm": rm,
                 "tv_q": tv_q,
                 "sent": sent,
                 "sec_cnt": sec_cnt,
@@ -4501,7 +4711,7 @@ with tab_deep_dive:
                     <span class="hnr-kpi-item">#1 Ranked Pick: <span class="hnr-kpi-green">{html.escape(top_pick)} ({top_score}/100)</span></span>
                     <span class="hnr-kpi-item">Event / Deal Alerts: <span class="hnr-kpi-gold">{event_warn_cnt}</span></span>
                   </div>
-                  <div style="font-size:0.73rem;color:#cbd5e1;">
+                  <div style="font-size:0.78rem;color:#cbd5e1;">
                     100-Pt Execution Scorecard | Ranked Highest to Lowest
                   </div>
                 </div>
@@ -4518,6 +4728,7 @@ with tab_deep_dive:
                 c = dd_cards_data[idx_c]
                 sym = c["sym"]
                 qm = c["qm"]
+                rm = c["rm"]
                 pl = c["plan"]
                 sent = c["sent"]
                 tv_url = _build_tv_link(sym)
@@ -4525,6 +4736,13 @@ with tab_deep_dive:
                 score_v = c["score"]
                 card_cls = "dd-card dd-card-aplus" if score_v >= 80 else ("dd-card dd-card-warn" if (qm.get("event_flags") or _safe_float(qm.get("gap_pct", 0.0)) > 2.0) else "dd-card")
                 score_cls = "dd-score-hi" if score_v >= 80 else ("dd-score-md" if score_v >= 65 else "dd-score-lo")
+
+                sec_lbl = rm.get("sector") or qm.get("sector", "Unknown")
+                ind_lbl = rm.get("industry") or qm.get("industry", "Unknown")
+                sec_rk = rm.get("sector_rank", "N/A")
+                ind_rk = rm.get("industry_rank", "N/A")
+                idx_tags = _get_index_membership(sym, _safe_float(rm.get("mcap_cr", 0.0)))
+                idx_pills_html = "".join(f"<span class='dd-idx-pill'>{html.escape(t)}</span>" for t in idx_tags)
 
                 badges: list[str] = []
                 mf_cls = "dd-b-green" if c["mandate_fit"].startswith("A") else ("dd-b-amber" if c["mandate_fit"].startswith("B") else "dd-b-red")
@@ -4556,22 +4774,38 @@ with tab_deep_dive:
                 earn_str = qm.get("earnings_date") or "None < 7D"
                 exdiv_str = qm.get("ex_div_date") or "None < 7D"
 
+                qoq_r = qm.get("qoq_rev_pct")
+                yoy_r = qm.get("yoy_rev_pct")
+                prof_g = qm.get("profit_growth_pct")
+                eps_g = qm.get("eps_growth_pct")
+                ocf_v = qm.get("ocf_cr")
+
+                fund_html = (
+                    f"<div class='dd-fund-row'>"
+                    f"<span class='dd-fund-item'>{_traffic_dot(qoq_r, 5.0, 0.0)} QoQ Rev: {f'{qoq_r:+.1f}%' if qoq_r is not None else 'N/A'}</span>"
+                    f"<span class='dd-fund-item'>{_traffic_dot(yoy_r, 10.0, 0.0)} YoY Rev: {f'{yoy_r:+.1f}%' if yoy_r is not None else 'N/A'}</span>"
+                    f"<span class='dd-fund-item'>{_traffic_dot(prof_g, 10.0, 0.0)} Profit: {f'{prof_g:+.1f}%' if prof_g is not None else 'N/A'}</span>"
+                    f"<span class='dd-fund-item'>{_traffic_dot(eps_g, 10.0, 0.0)} EPS: {f'{eps_g:+.1f}%' if eps_g is not None else 'N/A'}</span>"
+                    f"<span class='dd-fund-item'>{_traffic_dot(ocf_v, 100.0, 0.0)} Cashflow: {f'Rs.{ocf_v:,.0f} Cr' if ocf_v is not None else 'N/A'}</span>"
+                    f"</div>"
+                )
+
                 s_lbl = sent.get("label", "NEUTRAL")
                 s_scr = sent.get("score", 0)
                 s_cls = "dd-b-green" if s_lbl == "BULLISH" else ("dd-b-red" if s_lbl == "BEARISH" else "dd-b-slate")
                 post_rows = []
                 for p in sent.get("posts", [])[:3]:
-                    p_title = html.escape(p["title"][:92])
-                    p_src = html.escape(p["source"])
+                    p_title = html.escape(p["title"][:88])
+                    p_dt_tag = html.escape(p.get("date_tag", "Recent"))
                     if p.get("url"):
                         post_rows.append(
-                            f"<div class='dd-post-item'><b>[{p_src}]</b> "
+                            f"<div class='dd-post-item'><b>[{p_dt_tag}]</b> "
                             f"<a class='dd-post-link' href='{html.escape(p['url'], quote=True)}' target='_blank' rel='noopener noreferrer'>{p_title}</a></div>"
                         )
                     else:
-                        post_rows.append(f"<div class='dd-post-item'><b>[{p_src}]</b> {p_title}</div>")
+                        post_rows.append(f"<div class='dd-post-item'><b>[{p_dt_tag}]</b> {p_title}</div>")
                 if not post_rows:
-                    post_rows.append("<div class='dd-post-item' style='color:#64748b;'>No recent Reddit/News forum chatter found.</div>")
+                    post_rows.append("<div class='dd-post-item' style='color:#64748b;'>No news or forum chatter in the last 14 days.</div>")
 
                 with dd_cols[c_off]:
                     st.markdown(
@@ -4579,12 +4813,17 @@ with tab_deep_dive:
                         <div class="{card_cls}">
                           <div class="dd-hdr">
                             <div>
-                              <a class="dd-sym" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">#{idx_c + 1} {html.escape(sym)} \u2197</a>
-                              <span style="font-size:0.74rem;color:#475569;margin-left:0.35rem;">{html.escape(qm.get('sector', 'Unknown'))} (Cluster: {c['sec_cnt']})</span>
+                              <div>
+                                <a class="dd-sym" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">#{idx_c + 1} {html.escape(sym)} \u2197</a>
+                                {idx_pills_html}
+                              </div>
+                              <div style="font-size:0.8rem;color:#475569;margin-top:0.1rem;">
+                                Sector: <b>{html.escape(sec_lbl)} ({html.escape(sec_rk)})</b> | Industry: <b>{html.escape(ind_lbl)} ({html.escape(ind_rk)})</b>
+                              </div>
                             </div>
                             <span class="dd-score-pill {score_cls}">Score: {score_v}/100</span>
                           </div>
-                          <div style="margin-bottom:0.32rem;">{''.join(badges)}</div>
+                          <div style="margin-bottom:0.34rem;">{''.join(badges)}</div>
                           <div class="dd-grid">
                             <div class="dd-metric-box">
                               <div class="dd-m-lbl">Rs.500 Mandate Fit</div>
@@ -4604,13 +4843,14 @@ with tab_deep_dive:
                           </div>
                           <div class="dd-sec-box">
                             <div class="dd-sec-title">
-                              <span>Corporate Action &amp; Event-Risk Audit</span>
+                              <span>Corporate Action, Fundamentals &amp; Event-Risk Audit</span>
                               <span style="color:#64748b;font-weight:600;">Earnings: {html.escape(earn_str)} | Ex-Div: {html.escape(exdiv_str)}</span>
                             </div>
+                            {fund_html}
                           </div>
                           <div class="dd-sec-box">
                             <div class="dd-sec-title">
-                              <span>Trader Forum &amp; News Sentiment ({sent.get('post_count', 0)} mentions)</span>
+                              <span>Latest 14D Trader Forum &amp; News Sentiment ({sent.get('post_count', 0)} mentions)</span>
                               <span class="dd-badge {s_cls}" style="margin:0;">{s_lbl} ({s_scr:+d})</span>
                             </div>
                             {''.join(post_rows)}
