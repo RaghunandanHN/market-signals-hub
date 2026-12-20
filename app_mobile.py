@@ -29,12 +29,53 @@ st.markdown(
         display: none !important;
         height: 0 !important;
       }
-      .block-container {
-        padding-top: 0.12rem !important;
-        padding-bottom: 0.4rem !important;
-        padding-left: 0.35rem !important;
-        padding-right: 0.35rem !important;
+      .stApp,
+      [data-testid="stAppViewContainer"],
+      [data-testid="stMain"],
+      section.main {
+        padding-top: 0 !important;
+        margin-top: 0 !important;
+      }
+      .block-container,
+      [data-testid="stMainBlockContainer"] {
+        padding-top: 0rem !important;
+        margin-top: -0.35rem !important;
+        padding-bottom: 0.35rem !important;
+        padding-left: 0.3rem !important;
+        padding-right: 0.3rem !important;
         max-width: 100% !important;
+      }
+      /* Collapse wrapper containers for hidden style, bridge input, and 0-height JS iframe */
+      div[data-testid="stElementContainer"]:has(style),
+      div[data-testid="stElementContainer"]:has(iframe[height="0"]),
+      div[data-testid="stElementContainer"]:has(input[aria-label="hnr_wl_bridge"]) {
+        display: none !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+      /* Ultra-slim institutional collapsible arrow bar (st.expander) */
+      div[data-testid="stExpander"] {
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 5px !important;
+        background: #f8fafc !important;
+        margin-top: 0 !important;
+        margin-bottom: 0.14rem !important;
+      }
+      div[data-testid="stExpander"] details summary {
+        padding: 0.14rem 0.42rem !important;
+        min-height: 1.45rem !important;
+        font-size: 0.72rem !important;
+        font-weight: 700 !important;
+        color: #334155 !important;
+        line-height: 1.2 !important;
+      }
+      div[data-testid="stExpander"] details summary p {
+        font-size: 0.72rem !important;
+        margin: 0 !important;
+      }
+      div[data-testid="stExpander"] details[open] > div {
+        padding: 0.22rem 0.35rem 0.28rem 0.35rem !important;
       }
       div[data-testid="stVerticalBlock"] > div {
         gap: 0.14rem !important;
@@ -2022,17 +2063,20 @@ with tab_dashboard:
     )
     default_sum_idx = available_summary_dates.index(today_iso_str) if today_iso_str in available_summary_dates else 0
 
-    d_col1, d_col2 = st.columns([1.6, 1.0], gap="small")
-    with d_col1:
-        selected_summary_date = st.selectbox(
-            "Session Date", options=available_summary_dates, index=default_sum_idx,
-            label_visibility="collapsed", key="mob_summary_date_combo",
-        )
-    with d_col2:
-        relay_lookback_days = st.selectbox(
-            "Relay Lookback", options=[5, 10, 15, 20, 30], index=1,
-            format_func=lambda x: f"Relay: {x}D", label_visibility="collapsed", key="mob_summary_relay_lookback",
-        )
+    _cur_dt = st.session_state.get("mob_summary_date_combo", available_summary_dates[default_sum_idx])
+    _cur_rl = st.session_state.get("mob_summary_relay_lookback", 10)
+    with st.expander(f"Date: {_cur_dt}  |  Relay: {_cur_rl}D", expanded=False):
+        d_col1, d_col2 = st.columns([1.6, 1.0], gap="small")
+        with d_col1:
+            selected_summary_date = st.selectbox(
+                "Session Date", options=available_summary_dates, index=default_sum_idx,
+                label_visibility="collapsed", key="mob_summary_date_combo",
+            )
+        with d_col2:
+            relay_lookback_days = st.selectbox(
+                "Relay Lookback", options=[5, 10, 15, 20, 30], index=1,
+                format_func=lambda x: f"Relay: {x}D", label_visibility="collapsed", key="mob_summary_relay_lookback",
+            )
 
     day_unified = (
         unified_df[unified_df["Date"] == selected_summary_date].copy()
@@ -2269,23 +2313,26 @@ with tab_live_stream:
         default_live_date_idx = date_options.index(today_iso_str) if today_iso_str in date_options else 0
         default_macd_cats = [c for c in live_categories if str(c).strip().upper() == "MACD"] or [c for c in live_categories if "macd" in str(c).lower()]
 
-        lf1, lf2 = st.columns([1.8, 1.0], gap="small")
-        with lf1:
-            selected_live_date = st.selectbox(
-                "Date", options=date_options, index=default_live_date_idx,
-                label_visibility="collapsed", key="mob_live_stream_date_filter",
-            )
-        with lf2:
-            if st.button("Sync", use_container_width=True, key="mob_btn_refresh_live_stream"):
-                st.cache_data.clear()
-                st.session_state.watchlist = load_watchlist_synced()
-                st.session_state.notes = load_notes_synced()
-                st.rerun()
+        _cur_live_dt = st.session_state.get("mob_live_stream_date_filter", date_options[default_live_date_idx])
+        _cur_live_cats = st.session_state.get("mob_live_stream_category_filter", default_macd_cats)
+        with st.expander(f"Filters  |  Date: {_cur_live_dt}  |  Cats: {len(_cur_live_cats)}", expanded=False):
+            lf1, lf2 = st.columns([1.8, 1.0], gap="small")
+            with lf1:
+                selected_live_date = st.selectbox(
+                    "Date", options=date_options, index=default_live_date_idx,
+                    label_visibility="collapsed", key="mob_live_stream_date_filter",
+                )
+            with lf2:
+                if st.button("Sync", use_container_width=True, key="mob_btn_refresh_live_stream"):
+                    st.cache_data.clear()
+                    st.session_state.watchlist = load_watchlist_synced()
+                    st.session_state.notes = load_notes_synced()
+                    st.rerun()
 
-        selected_live_categories = st.multiselect(
-            "Category", options=live_categories, default=default_macd_cats,
-            label_visibility="collapsed", placeholder="Select Categories...", key="mob_live_stream_category_filter",
-        )
+            selected_live_categories = st.multiselect(
+                "Category", options=live_categories, default=default_macd_cats,
+                label_visibility="collapsed", placeholder="Select Categories...", key="mob_live_stream_category_filter",
+            )
 
         df_live_view = df_live_all.copy()
         if selected_live_date != "All Dates":
@@ -2376,34 +2423,38 @@ with tab_signals:
             if f"mob_chk_readiness_{r_opt}" not in st.session_state:
                 st.session_state[f"mob_chk_readiness_{r_opt}"] = r_opt not in saved_unchecked_acts
 
-        st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
-        sr1, sr2, sr3 = st.columns([1.3, 1.3, 0.85], gap="small")
-        with sr1:
-            date_period = st.selectbox("Date Period", options=["Latest Session", "All Dates", "Custom Date"], index=0, label_visibility="collapsed", key="mob_sig_date_period")
-        selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
-        with sr2:
-            with st.popover(f"Strats ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
-                for strat in available_strats:
-                    st.checkbox(strat, key=f"mob_chk_strat_{strat}", on_change=persist_checkbox_group, args=("strat", available_strats, "mob_chk_strat_"))
-        selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
-        with sr3:
-            if st.button("Sync", use_container_width=True, key="mob_btn_sig_refresh"):
-                st.cache_data.clear()
-                st.session_state.watchlist = load_watchlist_synced()
-                st.session_state.notes = load_notes_synced()
-                st.rerun()
+        _cur_sig_period = st.session_state.get("mob_sig_date_period", "Latest Session")
+        _cur_sig_strats_cnt = sum(1 for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True))
+        _cur_sig_r2 = float(st.session_state.get("mob_sig_min_r2", 0.0))
+        with st.expander(f"Filters  |  {_cur_sig_period}  |  Strats: {_cur_sig_strats_cnt}/{len(available_strats)}  |  R\u00b2 >= {_cur_sig_r2:.2f}", expanded=False):
+            st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
+            sr1, sr2, sr3 = st.columns([1.3, 1.3, 0.85], gap="small")
+            with sr1:
+                date_period = st.selectbox("Date Period", options=["Latest Session", "All Dates", "Custom Date"], index=0, label_visibility="collapsed", key="mob_sig_date_period")
+            selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
+            with sr2:
+                with st.popover(f"Strats ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
+                    for strat in available_strats:
+                        st.checkbox(strat, key=f"mob_chk_strat_{strat}", on_change=persist_checkbox_group, args=("strat", available_strats, "mob_chk_strat_"))
+            selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
+            with sr3:
+                if st.button("Sync", use_container_width=True, key="mob_btn_sig_refresh"):
+                    st.cache_data.clear()
+                    st.session_state.watchlist = load_watchlist_synced()
+                    st.session_state.notes = load_notes_synced()
+                    st.rerun()
 
-        sr4, sr5, sr6, sr7 = st.columns([0.85, 0.85, 1.15, 1.45], gap="small")
-        with sr4:
-            st.checkbox("Ready", key="mob_chk_readiness_Ready", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
-        with sr5:
-            st.checkbox("Wait", key="mob_chk_readiness_Wait", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
-        selected_readiness = [r_opt for r_opt in readiness_options if st.session_state.get(f"mob_chk_readiness_{r_opt}", True)]
-        with sr6:
-            watchlist_only = st.checkbox(f"WL ({len(st.session_state.watchlist)})", value=False, key="mob_sig_wl_only")
-        with sr7:
-            min_r2 = st.slider("Min R\u00b2", 0.0, 1.0, 0.0, 0.05, label_visibility="collapsed", key="mob_sig_min_r2")
-        st.markdown("</div>", unsafe_allow_html=True)
+            sr4, sr5, sr6, sr7 = st.columns([0.85, 0.85, 1.15, 1.45], gap="small")
+            with sr4:
+                st.checkbox("Ready", key="mob_chk_readiness_Ready", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
+            with sr5:
+                st.checkbox("Wait", key="mob_chk_readiness_Wait", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
+            selected_readiness = [r_opt for r_opt in readiness_options if st.session_state.get(f"mob_chk_readiness_{r_opt}", True)]
+            with sr6:
+                watchlist_only = st.checkbox(f"WL ({len(st.session_state.watchlist)})", value=False, key="mob_sig_wl_only")
+            with sr7:
+                min_r2 = st.slider("Min R\u00b2", 0.0, 1.0, 0.0, 0.05, label_visibility="collapsed", key="mob_sig_min_r2")
+            st.markdown("</div>", unsafe_allow_html=True)
 
         active_date_label = unique_dates[0] if unique_dates else ""
         if date_period == "Latest Session" and unique_dates:
@@ -2538,21 +2589,24 @@ with tab_institutional:
     elif df_inst_all.empty:
         st.info(f"No records found in '{SECTOR_QUANT_TAB_NAME}'.")
     else:
-        ic1, ic2 = st.columns(2, gap="small")
-        inst_from_dt = ic1.date_input("From", value=today_date_obj, key="mob_inst_from")
-        inst_to_dt = ic2.date_input("To", value=today_date_obj, key="mob_inst_to")
+        _cur_i_from = st.session_state.get("mob_inst_from", today_date_obj)
+        _cur_i_to = st.session_state.get("mob_inst_to", today_date_obj)
+        with st.expander(f"Filters  |  {_cur_i_from} to {_cur_i_to}", expanded=False):
+            ic1, ic2 = st.columns(2, gap="small")
+            inst_from_dt = ic1.date_input("From", value=today_date_obj, key="mob_inst_from")
+            inst_to_dt = ic2.date_input("To", value=today_date_obj, key="mob_inst_to")
 
-        ic3, ic4 = st.columns([2.2, 1.0], gap="small")
-        with ic3:
-            if "Tier" in df_inst_all.columns:
-                inst_tiers = sorted(df_inst_all["Tier"].astype(str).replace("", pd.NA).dropna().unique().tolist())
-                selected_inst_tiers = st.multiselect("Tier", options=inst_tiers, default=inst_tiers, label_visibility="collapsed", key="mob_inst_tier_filter")
-            else:
-                selected_inst_tiers = []
-        with ic4:
-            if st.button("Sync", use_container_width=True, key="mob_btn_inst_sync"):
-                _fetch_sector_quant_df.clear()
-                st.rerun()
+            ic3, ic4 = st.columns([2.2, 1.0], gap="small")
+            with ic3:
+                if "Tier" in df_inst_all.columns:
+                    inst_tiers = sorted(df_inst_all["Tier"].astype(str).replace("", pd.NA).dropna().unique().tolist())
+                    selected_inst_tiers = st.multiselect("Tier", options=inst_tiers, default=inst_tiers, label_visibility="collapsed", key="mob_inst_tier_filter")
+                else:
+                    selected_inst_tiers = []
+            with ic4:
+                if st.button("Sync", use_container_width=True, key="mob_btn_inst_sync"):
+                    _fetch_sector_quant_df.clear()
+                    st.rerun()
 
         start_i, end_i = (inst_to_dt, inst_from_dt) if inst_from_dt > inst_to_dt else (inst_from_dt, inst_to_dt)
         df_inst_view = df_inst_all.copy()
