@@ -14,7 +14,7 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 
 st.set_page_config(
     page_title="Market Signals Hub \u00b7 Mobile",
-    page_icon="\u1f4f1",
+    page_icon=None,
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -30,15 +30,113 @@ st.markdown(
         height: 0 !important;
       }
       .block-container {
-        padding-top: 0.35rem !important;
-        padding-bottom: 0.55rem !important;
-        padding-left: 0.45rem !important;
-        padding-right: 0.45rem !important;
+        padding-top: 0.12rem !important;
+        padding-bottom: 0.4rem !important;
+        padding-left: 0.35rem !important;
+        padding-right: 0.35rem !important;
         max-width: 100% !important;
       }
       div[data-testid="stVerticalBlock"] > div {
-        gap: 0.22rem !important;
+        gap: 0.14rem !important;
       }
+      div[data-testid="stSelectbox"] > div > div {
+        min-height: 1.75rem !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        font-size: 0.78rem !important;
+      }
+      div[data-testid="stSelectbox"] {
+        margin-bottom: 0 !important;
+      }
+      /* Institutional Mobile Dashboard Cards (Watchlist Grammar) */
+      .inst-sec-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 0.72rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #334155;
+        padding: 0.18rem 0.1rem 0.08rem 0.1rem;
+        border-bottom: 1.5px solid #cbd5e1;
+        margin-top: 0.18rem;
+        margin-bottom: 0.18rem;
+      }
+      .inst-sec-sub {
+        font-size: 0.64rem;
+        font-weight: 600;
+        color: #64748b;
+        text-transform: none;
+        letter-spacing: 0;
+      }
+      .inst-card {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-left: 3.5px solid #0284c7;
+        border-radius: 6px;
+        padding: 0.24rem 0.36rem;
+        margin-bottom: 0.22rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+      }
+      .inst-card-t1 { border-left-color: #16a34a; }
+      .inst-card-t2 { border-left-color: #0284c7; }
+      .inst-card-t3 { border-left-color: #d97706; }
+      .inst-card-gold {
+        border-color: #fde047;
+        border-left: 3.5px solid #eab308;
+        background: linear-gradient(180deg, #fefce8 0%, #ffffff 35%);
+      }
+      .inst-card-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.2rem;
+        margin-bottom: 0.14rem;
+      }
+      .inst-card-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.24rem;
+        font-size: 0.76rem;
+        font-weight: 800;
+        color: #0f172a;
+      }
+      .inst-card-meta {
+        font-size: 0.66rem;
+        font-weight: 600;
+        color: #64748b;
+        white-space: nowrap;
+      }
+      .inst-chip-wrap {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.16rem;
+        align-items: center;
+      }
+      .hnr-kpi-bar-lean {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.24rem 0.42rem;
+        background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
+        color: #e2e8f0;
+        border-radius: 6px;
+        padding: 0.22rem 0.42rem;
+        margin-bottom: 0.16rem;
+        font-size: 0.68rem;
+        line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+      }
+      .hnr-kpi-cat {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.14rem;
+        white-space: nowrap;
+      }
+      .hnr-kpi-cat-lbl { color: #94a3b8; font-weight: 600; }
+      .hnr-kpi-cat-val { color: #38bdf8; font-weight: 800; }
+      .hnr-kpi-cat-val-zero { color: #475569; font-weight: 600; }
       iframe[height="0"] {
         display: none !important;
         height: 0 !important;
@@ -1799,7 +1897,6 @@ df_live_all, live_stream_err = load_live_stream()
 df_inst_all, inst_sheet_err = load_sector_quant()
 unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
 
-st.markdown("## \u1f4f1 Market Signals Hub")
 
 st.text_input(
     "hnr_wl_bridge",
@@ -1907,16 +2004,16 @@ today_date_obj = datetime.now().date()
     tab_watchlist,
     tab_notes,
 ) = st.tabs([
-    "\u1f3af Dashboard",
-    f"\u1f4e1 Live ({len(df_live_all)})",
-    f"\u26a1 Signals ({len(df_all)})",
-    f"\u1f3db\ufe0f Inst ({len(df_inst_all)})",
-    f"\u2b50 Watchlist ({len(st.session_state.watchlist)})",
-    f"\u1f4dd Notes ({len(st.session_state.notes)})",
+    "Dashboard",
+    f"Live ({len(df_live_all)})",
+    f"Signals ({len(df_all)})",
+    f"Inst ({len(df_inst_all)})",
+    f"Watchlist ({len(st.session_state.watchlist)})",
+    f"Notes ({len(st.session_state.notes)})",
 ])
 
 # ==============================================================================
-# TAB 1: \u1f3af DASHBOARD (PORTRAIT-STACKED)
+# TAB 1: DASHBOARD (INSTITUTIONAL MOBILE COMMAND VIEW)
 # ==============================================================================
 with tab_dashboard:
     available_summary_dates = sorted(
@@ -1925,18 +2022,17 @@ with tab_dashboard:
     )
     default_sum_idx = available_summary_dates.index(today_iso_str) if today_iso_str in available_summary_dates else 0
 
-    with st.expander("\u2699\ufe0f Session & Period Controls", expanded=False):
-        m_c1, m_c2 = st.columns(2, gap="small")
-        with m_c1:
-            selected_summary_date = st.selectbox(
-                "Session Date", options=available_summary_dates, index=default_sum_idx,
-                label_visibility="collapsed", key="mob_summary_date_combo",
-            )
-        with m_c2:
-            relay_lookback_days = st.selectbox(
-                "Relay Lookback", options=[5, 10, 15, 20, 30], index=1,
-                format_func=lambda x: f"Relay: {x}D", label_visibility="collapsed", key="mob_summary_relay_lookback",
-            )
+    d_col1, d_col2 = st.columns([1.6, 1.0], gap="small")
+    with d_col1:
+        selected_summary_date = st.selectbox(
+            "Session Date", options=available_summary_dates, index=default_sum_idx,
+            label_visibility="collapsed", key="mob_summary_date_combo",
+        )
+    with d_col2:
+        relay_lookback_days = st.selectbox(
+            "Relay Lookback", options=[5, 10, 15, 20, 30], index=1,
+            format_func=lambda x: f"Relay: {x}D", label_visibility="collapsed", key="mob_summary_relay_lookback",
+        )
 
     day_unified = (
         unified_df[unified_df["Date"] == selected_summary_date].copy()
@@ -1963,27 +2059,7 @@ with tab_dashboard:
             sym_today_ranks[sym] = rks
         sym_today_cats[sym] = sorted(grp["Category"].unique().tolist())
 
-    m_c3, m_c4 = st.columns([2.2, 1.0], gap="small")
-    with m_c3:
-        wl_options = [""] + sorted(set(sym_today_ranks.keys()) | wl_set_upper)
-        wl_pick = st.selectbox(
-            "Toggle Watchlist", options=wl_options,
-            format_func=lambda s: "Toggle Watchlist..." if not s else f"{'\u25cf Remove' if s in wl_set_upper else '\u25cb Add'} {s}",
-            label_visibility="collapsed", key="mob_summary_wl_quick_toggle",
-        )
-        if wl_pick:
-            toggle_watchlist_symbol(wl_pick)
-            st.session_state["mob_summary_wl_quick_toggle"] = ""
-            st.rerun()
-    with m_c4:
-        if st.button("\u1f504 Refresh", use_container_width=True, key="mob_btn_refresh_summary"):
-            st.cache_data.clear()
-            st.session_state.watchlist = load_watchlist_synced()
-            st.session_state.notes = load_notes_synced()
-            st.rerun()
-
     multi_screener_syms = {s for s, rks in sym_today_ranks.items() if len(rks) >= 2}
-    tier1_active_syms = {s for s, rks in sym_today_ranks.items() if any(r in {1, 2, 3, 4} for r in rks)}
 
     confluence_records: list[dict] = []
     for sym, rks in sym_today_ranks.items():
@@ -2030,57 +2106,9 @@ with tab_dashboard:
         })
     relay_records.sort(key=lambda x: (x["priority"], x["today_conf"], -x["days_gap"], x["sym"]), reverse=True)
 
-    st.markdown(
-        f"""
-        <div class="hnr-kpi-bar">
-          <div class="hnr-kpi-group">
-            <span class="hnr-kpi-item">\u1f4c5 <b>{html.escape(selected_summary_date)}</b></span>
-            <span class="hnr-kpi-item">Active: <span class="hnr-kpi-num">{len(sym_today_ranks)}</span></span>
-            <span class="hnr-kpi-item">T1: <span class="hnr-kpi-green">{len(tier1_active_syms)}</span></span>
-            <span class="hnr-kpi-item">\u26a1 Conf: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
-            <span class="hnr-kpi-item">\u1f501 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
-            <span class="hnr-kpi-item">\u2605 WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    if confluence_records:
-        conf_trs = []
-        for rec in confluence_records:
-            chip = _render_tv_stock_chip(rec["sym"], is_confluence=True, is_watchlist=(rec["sym"] in wl_set_upper))
-            tags_html = "".join(
-                f"<span class='hnr-mini-tag {RANK_META_BY_NUM[r]['tag_cls']}'>{html.escape(RANK_META_BY_NUM[r]['compact_label'])}</span>"
-                for r in rec["ranks"]
-            )
-            conf_trs.append(
-                f"<tr><td>{chip}</td>"
-                f"<td><span class='hnr-rank-badge hnr-t1-badge'>{rec['combined_edge']}% ({rec['count']}x)</span></td>"
-                f"<td>{tags_html}</td></tr>"
-            )
-        conf_body_html = (
-            "<div class='hnr-x-scroll'><table class='hnr-rank-table'>"
-            "<thead><tr><th>Stock</th><th>Synergy</th><th>Screeners Hit</th></tr></thead>"
-            f"<tbody>{''.join(conf_trs)}</tbody></table></div>"
-        )
-    else:
-        conf_body_html = "<div style='padding:0.4rem 0.15rem;color:#64748b;font-size:0.76rem;'>No stock triggered in 2+ distinct screeners on this date.</div>"
-
-    st.markdown(
-        f"""
-        <div class="hnr-panel-card">
-          <div class="hnr-panel-hdr">
-            <span>\u26a1 Same-Day Confluence ({len(confluence_records)})</span>
-            <span class="hnr-panel-sub">Tap \u25cb/\u25cf for Watchlist</span>
-          </div>
-          {conf_body_html}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    rank_rows_html = []
+    # Pre-compute per-category active stocks & counts for lean KPI bar and cards
+    rank_to_syms: dict[int, list[tuple[str, str]]] = {}
+    kpi_cat_items: list[str] = []
     for item in DEFINITIVE_POWER_RANKING:
         rk = item["rank"]
         matching_syms: list[tuple[str, str]] = []
@@ -2102,7 +2130,69 @@ with tab_dashboard:
                 seen_s.add(s_clean)
                 dedup_syms.append((s_clean, suffix))
         dedup_syms.sort(key=lambda pair: (0 if pair[0] in multi_screener_syms else 1, pair[1] or "ZZ", pair[0]))
+        rank_to_syms[rk] = dedup_syms
 
+        short_cat = item["compact_label"].split(" ", 1)[-1]
+        cnt = len(dedup_syms)
+        val_cls = "hnr-kpi-cat-val" if cnt > 0 else "hnr-kpi-cat-val-zero"
+        kpi_cat_items.append(
+            f"<span class='hnr-kpi-cat'><span class='hnr-kpi-cat-lbl'>{html.escape(short_cat)}:</span>"
+            f"<span class='{val_cls}'>{cnt}</span></span>"
+        )
+
+    # Lean Dark Institutional Category Count Bar
+    st.markdown(
+        f"""
+        <div class="hnr-kpi-bar-lean">
+          <span class="hnr-kpi-cat"><span class="hnr-kpi-cat-lbl">TOTAL:</span><span class="hnr-kpi-green">{len(sym_today_ranks)}</span></span>
+          <span class="hnr-kpi-cat"><span class="hnr-kpi-cat-lbl">CONF:</span><span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
+          <span class="hnr-kpi-cat"><span class="hnr-kpi-cat-lbl">RELAYS:</span><span class="hnr-kpi-num">{len(relay_records)}</span></span>
+          <span style="color:#475569;">|</span>
+          {''.join(kpi_cat_items)}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # SECTION 1: SAME-DAY CONFLUENCE (Institutional Gold Cards)
+    st.markdown(
+        f"<div class='inst-sec-hdr'><span>Same-Day Confluence ({len(confluence_records)})</span>"
+        f"<span class='inst-sec-sub'>2+ Screeners | Tap \u25cb/\u25cf for WL</span></div>",
+        unsafe_allow_html=True,
+    )
+    if confluence_records:
+        conf_cards_html = []
+        for rec in confluence_records:
+            chip = _render_tv_stock_chip(rec["sym"], is_confluence=True, is_watchlist=(rec["sym"] in wl_set_upper))
+            tags_html = "".join(
+                f"<span class='hnr-mini-tag {RANK_META_BY_NUM[r]['tag_cls']}'>{html.escape(RANK_META_BY_NUM[r]['compact_label'])}</span>"
+                for r in rec["ranks"]
+            )
+            conf_cards_html.append(
+                f"<div class='inst-card inst-card-gold'>"
+                f"<div class='inst-card-top'>"
+                f"<div>{chip}</div>"
+                f"<span class='hnr-rank-badge hnr-t1-badge'>{rec['combined_edge']}% ({rec['count']}x)</span>"
+                f"</div>"
+                f"<div class='inst-chip-wrap'>{tags_html}</div>"
+                f"</div>"
+            )
+        st.markdown("".join(conf_cards_html), unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='padding:0.2rem 0.1rem;color:#64748b;font-size:0.74rem;'>No stock triggered in 2+ distinct screeners on this date.</div>", unsafe_allow_html=True)
+
+    # SECTION 2: 9 INSTITUTIONAL SCREENERS (Watchlist-style Portrait Cards)
+    st.markdown(
+        f"<div class='inst-sec-hdr'><span>9 Institutional Screeners</span>"
+        f"<span class='inst-sec-sub'>Gold = 2+ | Tap Symbol for TV</span></div>",
+        unsafe_allow_html=True,
+    )
+    rank_cards_html = []
+    for item in DEFINITIVE_POWER_RANKING:
+        rk = item["rank"]
+        dedup_syms = rank_to_syms.get(rk, [])
+        tier_card_cls = "inst-card-t1" if rk <= 4 else ("inst-card-t2" if rk <= 7 else "inst-card-t3")
+        short_name = item["compact_label"].split(" ", 1)[-1]
         chips_html = (
             "".join(
                 _render_tv_stock_chip(
@@ -2112,38 +2202,31 @@ with tab_dashboard:
                 for s_clean, suffix in dedup_syms
             )
             if dedup_syms
-            else "<span style='color:#94a3b8;font-size:0.72rem;font-style:italic;'>None</span>"
+            else "<span style='color:#94a3b8;font-size:0.7rem;font-style:italic;'>No active signals</span>"
         )
-        rank_rows_html.append(
-            f"<tr>"
-            f"<td style='white-space:nowrap;'>"
-            f"<span class='hnr-rank-badge {item['tier_cls']}'>#{rk}</span> "
+        rank_cards_html.append(
+            f"<div class='inst-card {tier_card_cls}'>"
+            f"<div class='inst-card-top'>"
+            f"<div class='inst-card-title'>"
+            f"<span class='hnr-rank-badge {item['tier_cls']}'>#{rk}</span>"
+            f"<span>{html.escape(short_name)}</span>"
             f"<span class='hnr-conf-pill'>{item['confidence']}%</span>"
-            f"<div style='font-weight:700;color:#0f172a;font-size:0.74rem;margin-top:2px;'>{html.escape(item['compact_label'].split(' ', 1)[-1])}</div>"
-            f"<div style='font-size:0.65rem;color:#64748b;'>{html.escape(item['stage_name'])} ({len(dedup_syms)})</div>"
-            f"</td><td>{chips_html}</td></tr>"
+            f"</div>"
+            f"<div class='inst-card-meta'>{html.escape(item['stage_name'])} ({len(dedup_syms)})</div>"
+            f"</div>"
+            f"<div class='inst-chip-wrap'>{chips_html}</div>"
+            f"</div>"
         )
+    st.markdown("".join(rank_cards_html), unsafe_allow_html=True)
 
+    # SECTION 3: MULTI-DAY RELAYS (Compact Institutional Cards)
     st.markdown(
-        f"""
-        <div class="hnr-panel-card">
-          <div class="hnr-panel-hdr">
-            <span>\u1f3c6 9 Institutional Screeners</span>
-            <span class="hnr-panel-sub">Gold = 2+ \u00b7 Tap Stock for TV</span>
-          </div>
-          <div class="hnr-x-scroll">
-            <table class="hnr-rank-table">
-              <thead><tr><th>Screener</th><th>Active Stocks ({html.escape(selected_summary_date)})</th></tr></thead>
-              <tbody>{''.join(rank_rows_html)}</tbody>
-            </table>
-          </div>
-        </div>
-        """,
+        f"<div class='inst-sec-hdr'><span>Multi-Day Relays ({len(relay_records)})</span>"
+        f"<span class='inst-sec-sub'>Prior {relay_lookback_days}D Window</span></div>",
         unsafe_allow_html=True,
     )
-
     if relay_records:
-        relay_trs = []
+        relay_cards_html = []
         for r_item in relay_records:
             p_meta = RANK_META_BY_NUM[r_item["prior_rank"]]
             t_meta = RANK_META_BY_NUM[r_item["today_rank"]]
@@ -2155,37 +2238,24 @@ with tab_dashboard:
             flow_html = (
                 f"<span class='hnr-mini-tag {p_meta['tag_cls']}'>{html.escape(p_meta['compact_label'])}</span>"
                 f"<span style='color:#64748b;font-size:0.65rem;'>({r_item['prior_date'][5:]})</span>"
-                f"<span class='hnr-relay-arrow'>\u2794</span>"
+                f"<span class='hnr-relay-arrow'>\u2192</span>"
                 f"<span class='hnr-mini-tag {t_meta['tag_cls']}'>{html.escape(t_meta['compact_label'])}</span>"
             )
-            relay_trs.append(
-                f"<tr><td>{chip}</td>"
-                f"<td><span class='hnr-rank-badge {badge_cls}'>{html.escape(r_item['relay_type'])}</span></td>"
-                f"<td><div class='hnr-relay-flow'>{flow_html}</div></td></tr>"
+            relay_cards_html.append(
+                f"<div class='inst-card inst-card-t2'>"
+                f"<div class='inst-card-top'>"
+                f"<div>{chip}</div>"
+                f"<span class='hnr-rank-badge {badge_cls}'>{html.escape(r_item['relay_type'])}</span>"
+                f"</div>"
+                f"<div class='hnr-relay-flow'>{flow_html}</div>"
+                f"</div>"
             )
-        relay_body_html = (
-            "<div class='hnr-x-scroll'><table class='hnr-rank-table'>"
-            "<thead><tr><th>Stock</th><th>Stage</th><th>Prior \u2794 Today</th></tr></thead>"
-            f"<tbody>{''.join(relay_trs)}</tbody></table></div>"
-        )
+        st.markdown("".join(relay_cards_html), unsafe_allow_html=True)
     else:
-        relay_body_html = f"<div style='padding:0.4rem 0.15rem;color:#64748b;font-size:0.76rem;'>No multi-day stage relays in prior {relay_lookback_days} sessions.</div>"
-
-    st.markdown(
-        f"""
-        <div class="hnr-panel-card">
-          <div class="hnr-panel-hdr">
-            <span>\u1f501 Multi-Day Relays ({len(relay_records)})</span>
-            <span class="hnr-panel-sub">Prior {relay_lookback_days}D Window</span>
-          </div>
-          {relay_body_html}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        st.markdown(f"<div style='padding:0.2rem 0.1rem;color:#64748b;font-size:0.74rem;'>No multi-day stage relays in prior {relay_lookback_days} sessions.</div>", unsafe_allow_html=True)
 
 # ==============================================================================
-# TAB 2: \u1f4e1 LIVE STREAM
+# TAB 2: LIVE STREAM
 # ==============================================================================
 with tab_live_stream:
     if live_stream_err:
@@ -2199,24 +2269,23 @@ with tab_live_stream:
         default_live_date_idx = date_options.index(today_iso_str) if today_iso_str in date_options else 0
         default_macd_cats = [c for c in live_categories if str(c).strip().upper() == "MACD"] or [c for c in live_categories if "macd" in str(c).lower()]
 
-        with st.expander("\u1f50d Filter Categories & Dates", expanded=False):
-            lf1, lf2 = st.columns([1.8, 1.0], gap="small")
-            with lf1:
-                selected_live_date = st.selectbox(
-                    "Date", options=date_options, index=default_live_date_idx,
-                    label_visibility="collapsed", key="mob_live_stream_date_filter",
-                )
-            with lf2:
-                if st.button("\u1f504 Sync", use_container_width=True, key="mob_btn_refresh_live_stream"):
-                    st.cache_data.clear()
-                    st.session_state.watchlist = load_watchlist_synced()
-                    st.session_state.notes = load_notes_synced()
-                    st.rerun()
-
-            selected_live_categories = st.multiselect(
-                "Category", options=live_categories, default=default_macd_cats,
-                label_visibility="collapsed", placeholder="Select Categories...", key="mob_live_stream_category_filter",
+        lf1, lf2 = st.columns([1.8, 1.0], gap="small")
+        with lf1:
+            selected_live_date = st.selectbox(
+                "Date", options=date_options, index=default_live_date_idx,
+                label_visibility="collapsed", key="mob_live_stream_date_filter",
             )
+        with lf2:
+            if st.button("Sync", use_container_width=True, key="mob_btn_refresh_live_stream"):
+                st.cache_data.clear()
+                st.session_state.watchlist = load_watchlist_synced()
+                st.session_state.notes = load_notes_synced()
+                st.rerun()
+
+        selected_live_categories = st.multiselect(
+            "Category", options=live_categories, default=default_macd_cats,
+            label_visibility="collapsed", placeholder="Select Categories...", key="mob_live_stream_category_filter",
+        )
 
         df_live_view = df_live_all.copy()
         if selected_live_date != "All Dates":
@@ -2290,7 +2359,7 @@ with tab_live_stream:
                 st.rerun()
 
 # ==============================================================================
-# TAB 3: \u26a1 SIGNALS
+# TAB 3: SIGNALS
 # ==============================================================================
 with tab_signals:
     if not df_all.empty:
@@ -2307,35 +2376,34 @@ with tab_signals:
             if f"mob_chk_readiness_{r_opt}" not in st.session_state:
                 st.session_state[f"mob_chk_readiness_{r_opt}"] = r_opt not in saved_unchecked_acts
 
-        with st.expander("\u1f50d Filter Signals (Date, Strategy, R\u00b2, WL)", expanded=False):
-            st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
-            sr1, sr2, sr3 = st.columns([1.3, 1.3, 0.85], gap="small")
-            with sr1:
-                date_period = st.selectbox("Date Period", options=["Latest Session", "All Dates", "Custom Date"], index=0, label_visibility="collapsed", key="mob_sig_date_period")
-            selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
-            with sr2:
-                with st.popover(f"Strats ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
-                    for strat in available_strats:
-                        st.checkbox(strat, key=f"mob_chk_strat_{strat}", on_change=persist_checkbox_group, args=("strat", available_strats, "mob_chk_strat_"))
-            selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
-            with sr3:
-                if st.button("\u1f504 Sync", use_container_width=True, key="mob_btn_sig_refresh"):
-                    st.cache_data.clear()
-                    st.session_state.watchlist = load_watchlist_synced()
-                    st.session_state.notes = load_notes_synced()
-                    st.rerun()
+        st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
+        sr1, sr2, sr3 = st.columns([1.3, 1.3, 0.85], gap="small")
+        with sr1:
+            date_period = st.selectbox("Date Period", options=["Latest Session", "All Dates", "Custom Date"], index=0, label_visibility="collapsed", key="mob_sig_date_period")
+        selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
+        with sr2:
+            with st.popover(f"Strats ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
+                for strat in available_strats:
+                    st.checkbox(strat, key=f"mob_chk_strat_{strat}", on_change=persist_checkbox_group, args=("strat", available_strats, "mob_chk_strat_"))
+        selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
+        with sr3:
+            if st.button("Sync", use_container_width=True, key="mob_btn_sig_refresh"):
+                st.cache_data.clear()
+                st.session_state.watchlist = load_watchlist_synced()
+                st.session_state.notes = load_notes_synced()
+                st.rerun()
 
-            sr4, sr5, sr6, sr7 = st.columns([0.85, 0.85, 1.15, 1.45], gap="small")
-            with sr4:
-                st.checkbox("Ready", key="mob_chk_readiness_Ready", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
-            with sr5:
-                st.checkbox("Wait", key="mob_chk_readiness_Wait", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
-            selected_readiness = [r_opt for r_opt in readiness_options if st.session_state.get(f"mob_chk_readiness_{r_opt}", True)]
-            with sr6:
-                watchlist_only = st.checkbox(f"WL ({len(st.session_state.watchlist)})", value=False, key="mob_sig_wl_only")
-            with sr7:
-                min_r2 = st.slider("Min R\u00b2", 0.0, 1.0, 0.0, 0.05, label_visibility="collapsed", key="mob_sig_min_r2")
-            st.markdown("</div>", unsafe_allow_html=True)
+        sr4, sr5, sr6, sr7 = st.columns([0.85, 0.85, 1.15, 1.45], gap="small")
+        with sr4:
+            st.checkbox("Ready", key="mob_chk_readiness_Ready", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
+        with sr5:
+            st.checkbox("Wait", key="mob_chk_readiness_Wait", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
+        selected_readiness = [r_opt for r_opt in readiness_options if st.session_state.get(f"mob_chk_readiness_{r_opt}", True)]
+        with sr6:
+            watchlist_only = st.checkbox(f"WL ({len(st.session_state.watchlist)})", value=False, key="mob_sig_wl_only")
+        with sr7:
+            min_r2 = st.slider("Min R\u00b2", 0.0, 1.0, 0.0, 0.05, label_visibility="collapsed", key="mob_sig_min_r2")
+        st.markdown("</div>", unsafe_allow_html=True)
 
         active_date_label = unique_dates[0] if unique_dates else ""
         if date_period == "Latest Session" and unique_dates:
@@ -2434,7 +2502,7 @@ with tab_signals:
             index=view_syms.index(default_sym) if default_sym in view_syms else 0,
             label_visibility="collapsed", key="mob_quick_note_sym",
         )
-        if c_btn.button("\u1f4dd Note", use_container_width=True, key="mob_btn_edit_note"):
+        if c_btn.button("Note", use_container_width=True, key="mob_btn_edit_note"):
             st.session_state.editing_note_for = chosen_note_sym
 
         if chosen_note_sym and (st.session_state.editing_note_for == chosen_note_sym or st.session_state.notes.get(chosen_note_sym)):
@@ -2462,7 +2530,7 @@ with tab_signals:
                     st.rerun()
 
 # ==============================================================================
-# TAB 4: \u1f3db\ufe0f INSTITUTIONAL SWING
+# TAB 4: INSTITUTIONAL SWING
 # ==============================================================================
 with tab_institutional:
     if inst_sheet_err:
@@ -2470,22 +2538,21 @@ with tab_institutional:
     elif df_inst_all.empty:
         st.info(f"No records found in '{SECTOR_QUANT_TAB_NAME}'.")
     else:
-        with st.expander("\u1f50d Filter Tiers & Dates", expanded=False):
-            ic1, ic2 = st.columns(2, gap="small")
-            inst_from_dt = ic1.date_input("From", value=today_date_obj, key="mob_inst_from")
-            inst_to_dt = ic2.date_input("To", value=today_date_obj, key="mob_inst_to")
+        ic1, ic2 = st.columns(2, gap="small")
+        inst_from_dt = ic1.date_input("From", value=today_date_obj, key="mob_inst_from")
+        inst_to_dt = ic2.date_input("To", value=today_date_obj, key="mob_inst_to")
 
-            ic3, ic4 = st.columns([2.2, 1.0], gap="small")
-            with ic3:
-                if "Tier" in df_inst_all.columns:
-                    inst_tiers = sorted(df_inst_all["Tier"].astype(str).replace("", pd.NA).dropna().unique().tolist())
-                    selected_inst_tiers = st.multiselect("Tier", options=inst_tiers, default=inst_tiers, label_visibility="collapsed", key="mob_inst_tier_filter")
-                else:
-                    selected_inst_tiers = []
-            with ic4:
-                if st.button("\u1f504 Sync", use_container_width=True, key="mob_btn_inst_sync"):
-                    _fetch_sector_quant_df.clear()
-                    st.rerun()
+        ic3, ic4 = st.columns([2.2, 1.0], gap="small")
+        with ic3:
+            if "Tier" in df_inst_all.columns:
+                inst_tiers = sorted(df_inst_all["Tier"].astype(str).replace("", pd.NA).dropna().unique().tolist())
+                selected_inst_tiers = st.multiselect("Tier", options=inst_tiers, default=inst_tiers, label_visibility="collapsed", key="mob_inst_tier_filter")
+            else:
+                selected_inst_tiers = []
+        with ic4:
+            if st.button("Sync", use_container_width=True, key="mob_btn_inst_sync"):
+                _fetch_sector_quant_df.clear()
+                st.rerun()
 
         start_i, end_i = (inst_to_dt, inst_from_dt) if inst_from_dt > inst_to_dt else (inst_from_dt, inst_to_dt)
         df_inst_view = df_inst_all.copy()
@@ -2552,7 +2619,7 @@ with tab_institutional:
                 st.rerun()
 
 # ==============================================================================
-# TAB 5: \u2b50 WATCHLIST (PORTRAIT COMMAND CARDS + LIVE TV LTP + \u20b9500 MANDATE)
+# TAB 5: WATCHLIST (PORTRAIT COMMAND CARDS + LIVE TV LTP + \u20b9500 MANDATE)
 # ==============================================================================
 with tab_watchlist:
     if not st.session_state.watchlist:
@@ -2629,7 +2696,7 @@ with tab_watchlist:
         avg_move_cls = "hnr-kpi-green" if avg_move_pct >= 0 else "hnr-kpi-red"
         avg_move_sign = "+" if avg_move_pct > 0 else ""
 
-        if st.button("\u1f504 Refresh Live LTP & Recompute Sizing", type="primary", use_container_width=True, key="mob_btn_wl_refresh"):
+        if st.button("Refresh Live LTP & Recompute Sizing", type="primary", use_container_width=True, key="mob_btn_wl_refresh"):
             _fetch_live_tv_quotes.clear()
             st.session_state["wl_force_sync_flag"] = True
             st.rerun()
@@ -2638,10 +2705,10 @@ with tab_watchlist:
             f"""
             <div class="hnr-kpi-bar">
               <div class="hnr-kpi-group">
-                <span class="hnr-kpi-item">\u2b50 WL: <span class="hnr-kpi-num">{len(card_records)}</span></span>
-                <span class="hnr-kpi-item">\u26a1 Gold: <span class="hnr-kpi-gold">{gold_count}</span></span>
-                <span class="hnr-kpi-item">\u1f4c8 Profit: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
-                <span class="hnr-kpi-item">\u1f4ca Avg: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
+                <span class="hnr-kpi-item">WL: <span class="hnr-kpi-num">{len(card_records)}</span></span>
+                <span class="hnr-kpi-item">Gold: <span class="hnr-kpi-gold">{gold_count}</span></span>
+                <span class="hnr-kpi-item">Profit: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
+                <span class="hnr-kpi-item">Avg: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
               </div>
             </div>
             """,
@@ -2656,13 +2723,13 @@ with tab_watchlist:
             is_editing_this = st.session_state.wl_editing_note_for == sym
 
             card_cls = "wl-cmd-card wl-cmd-card-gold" if rec["is_gold"] else "wl-cmd-card"
-            gold_badge_html = f"<span class='wl-gold-badge'>\u26a1 {rec['screener_count']}x</span>" if rec["is_gold"] else ""
-            note_lbl = "\u1f4dd Edit" if has_existing_note else "\u1f4dd Note"
+            gold_badge_html = f"<span class='wl-gold-badge'>{rec['screener_count']}x</span>" if rec["is_gold"] else ""
+            note_lbl = "Edit" if has_existing_note else "Note"
             note_active_cls = " is-active" if is_editing_this else ""
             hdr_actions_html = (
                 f"<div class='wl-hdr-actions'>"
                 f"<a class='wl-hdr-btn wl-hdr-btn-note{note_active_cls}' href='#wlnote:{html.escape(sym, quote=True)}'>{note_lbl}</a>"
-                f"<a class='wl-hdr-btn wl-hdr-btn-del' href='#wldel:{html.escape(sym, quote=True)}'>\u1f5d1\ufe0f Del</a>"
+                f"<a class='wl-hdr-btn wl-hdr-btn-del' href='#wldel:{html.escape(sym, quote=True)}'>Del</a>"
                 f"</div>"
             )
 
@@ -2678,7 +2745,7 @@ with tab_watchlist:
                     tech_bits.append(f"52WH -{abs(((rec['latest_ltp'] - h52) / h52) * 100.0):.1f}%")
                 if _safe_float(tv_q.get("atr", 0.0)) > 0:
                     tech_bits.append(f"ATR {_safe_float(tv_q.get('atr', 0.0)):.1f}")
-            tech_row_html = f"<div class='wl-meta-row'>{' \u00b7 '.join(tech_bits)}</div>" if tech_bits else ""
+            tech_row_html = f"<div class='wl-meta-row'>{' | '.join(tech_bits)}</div>" if tech_bits else ""
 
             disc_mmdd = rec["disc_dt"][5:10] if len(rec["disc_dt"]) >= 10 else (rec["disc_dt"] or "--")
             disc_px_str = f"\u20b9{rec['disc_px']:,.2f}" if rec["disc_px"] > 0 else "\u2014"
@@ -2707,7 +2774,7 @@ with tab_watchlist:
                 )
 
             note_preview_html = (
-                f"<div class='wl-note-preview'>\u1f4dd {html.escape(str(st.session_state.notes.get(sym, '')).splitlines()[0][:80])}</div>"
+                f"<div class='wl-note-preview'>{html.escape(str(st.session_state.notes.get(sym, '')).splitlines()[0][:80])}</div>"
                 if has_existing_note and not is_editing_this
                 else ""
             )
@@ -2724,7 +2791,7 @@ with tab_watchlist:
                   </div>
                   {tech_row_html}
                   <div class="wl-price-strip">
-                    <span>\u1f4cc {html.escape(disc_mmdd)}: <b>{disc_px_str}</b> \u2192 \u1f4e1 <b>{ltp_str}</b></span>
+                    <span>{html.escape(disc_mmdd)}: <b>{disc_px_str}</b> \u2192 <b>{ltp_str}</b></span>
                     <span class="{delta_cls}">{html.escape(delta_txt)}</span>
                   </div>
                   <div class="hnr-x-scroll">
@@ -2766,7 +2833,7 @@ with tab_watchlist:
                     st.rerun()
 
 # ==============================================================================
-# TAB 6: \u1f4dd NOTES
+# TAB 6: NOTES
 # ==============================================================================
 with tab_notes:
     noted_items = {
@@ -2788,7 +2855,7 @@ with tab_notes:
             label_visibility="collapsed", key="mob_notes_sym_select",
         )
         st.session_state.selected_note_viewer_sym = active_note_sym
-        if nc2.button("\u1f5d1\ufe0f Delete", key=f"mob_delete_note_{active_note_sym}", use_container_width=True):
+        if nc2.button("Delete", key=f"mob_delete_note_{active_note_sym}", use_container_width=True):
             st.session_state.notes.pop(active_note_sym, None)
             if st.session_state.editing_note_for == active_note_sym:
                 st.session_state.editing_note_for = None
