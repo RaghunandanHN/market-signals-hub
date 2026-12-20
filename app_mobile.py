@@ -13,8 +13,8 @@ import streamlit as st
 warnings.filterwarnings("ignore", category=FutureWarning)
 
 st.set_page_config(
-    page_title="Market Signals Hub · Mobile",
-    page_icon="📱",
+    page_title="Market Signals Hub \u00b7 Mobile",
+    page_icon="\u1f4f1",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -542,7 +542,7 @@ def _safe_float(val, default: float = 0.0) -> float:
         return default if math.isnan(float(val)) else float(val)
     s = (
         str(val)
-        .replace("₹", "")
+        .replace("\u20b9", "")
         .replace(",", "")
         .replace("%", "")
         .replace("Cr", "")
@@ -932,7 +932,7 @@ def persist_checkbox_group(
 def _clean_num(series: pd.Series, default: float = 0.0) -> pd.Series:
     cleaned = (
         series.astype(str)
-        .str.replace("₹", "", regex=False)
+        .str.replace("\u20b9", "", regex=False)
         .str.replace(",", "", regex=False)
         .str.replace("%", "", regex=False)
         .str.strip()
@@ -964,22 +964,22 @@ def _normalize_signals(raw_df: pd.DataFrame) -> pd.DataFrame:
         "Alert Count": "Hits",
         "Alerts": "Hits",
         "Last Seen": "Time",
-        "LTP (₹)": "LTP",
-        "Stop Loss (₹)": "SL",
+        "LTP (\u20b9)": "LTP",
+        "Stop Loss (\u20b9)": "SL",
         "Stop_Loss": "SL",
         "Risk (%)": "Risk_Pct",
-        "52W High (₹)": "52WH",
+        "52W High (\u20b9)": "52WH",
         "52W High Date": "52W_Date",
         "52W_High_Date": "52W_Date",
         "Dist 52WH (%)": "Dist_Pct",
         "Dist_52WH_Pct": "Dist_Pct",
-        "R²": "R2",
+        "R\u00b2": "R2",
         "Smoothness": "R2",
-        "Smoothness(R²)": "R2",
+        "Smoothness(R\u00b2)": "R2",
         "Daily RSI": "RSI",
-        "Turnover (₹Cr)": "Turnover",
+        "Turnover (\u20b9Cr)": "Turnover",
         "Turnover_Cr": "Turnover",
-        "Market Cap (₹Cr)": "MCap",
+        "Market Cap (\u20b9Cr)": "MCap",
         "Today's Volume": "Vol",
         "1W Avg Volume": "1W_Vol",
     }
@@ -1048,7 +1048,7 @@ def load_signals() -> pd.DataFrame:
 
 
 def _parse_indian_cr_value(val) -> float:
-    s = str(val).replace("₹", "").replace(",", "").replace("Cr", "").strip()
+    s = str(val).replace("\u20b9", "").replace(",", "").replace("Cr", "").strip()
     if not s or s.lower() in {"nan", "none", "-"}:
         return 0.0
     mult = 1.0
@@ -1116,7 +1116,7 @@ def _format_note_value_indian(val_str: str) -> str:
         return ""
     if re.fullmatch(r"[+-]?\d+(?:\.\d+)?(?:\s*:\s*[+-]?\d+(?:\.\d+)?)+", trimmed):
         return trimmed
-    m = re.fullmatch(r"(₹\s*)?([+-]?\d[\d,]*(?:\.\d+)?)", trimmed)
+    m = re.fullmatch(r"(\u20b9\s*)?([+-]?\d[\d,]*(?:\.\d+)?)", trimmed)
     if m:
         prefix = m.group(1) or ""
         return f"{prefix}{_format_indian_number_str(m.group(2))}"
@@ -1229,7 +1229,7 @@ def _normalize_live_stream(raw_df: pd.DataFrame) -> pd.DataFrame:
         cleaned = (
             df[col]
             .astype(str)
-            .str.replace("₹", "", regex=False)
+            .str.replace("\u20b9", "", regex=False)
             .str.replace(",", "", regex=False)
             .str.replace("%", "", regex=False)
             .str.replace("Cr", "", regex=False)
@@ -1362,7 +1362,7 @@ def _normalize_sector_quant(raw_df: pd.DataFrame) -> pd.DataFrame:
         cleaned = (
             df[col]
             .astype(str)
-            .str.replace("₹", "", regex=False)
+            .str.replace("\u20b9", "", regex=False)
             .str.replace(",", "", regex=False)
             .str.replace("%", "", regex=False)
             .str.replace("Cr", "", regex=False)
@@ -1708,7 +1708,7 @@ def _render_tv_stock_chip(
         else ""
     )
     chk_cls = "hnr-wl-round-btn is-checked" if is_watchlist else "hnr-wl-round-btn"
-    chk_glyph = "●" if is_watchlist else "○"
+    chk_glyph = "\u25cf" if is_watchlist else "\u25cb"
     chk_title = "Remove from Watchlist" if is_watchlist else "Add to Watchlist"
     wl_hash = f"#wl:{html.escape(clean_sym, quote=True)}"
 
@@ -1799,7 +1799,7 @@ df_live_all, live_stream_err = load_live_stream()
 df_inst_all, inst_sheet_err = load_sector_quant()
 unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
 
-st.markdown("## 📱 Market Signals Hub")
+st.markdown("## \u1f4f1 Market Signals Hub")
 
 st.text_input(
     "hnr_wl_bridge",
@@ -1840,7 +1840,7 @@ st.components.v1.html(
           const willCheck = !link.classList.contains("is-checked");
           parentDoc.querySelectorAll('a.hnr-wl-round-btn[href="#wl:' + sym + '"]').forEach(function(el) {
             el.classList.toggle("is-checked", willCheck);
-            el.textContent = willCheck ? "●" : "○";
+            el.textContent = willCheck ? "\u25cf" : "\u25cb";
             const chip = el.closest(".hnr-stock-chip");
             if (chip) chip.classList.toggle("hnr-stock-chip-wl", willCheck);
           });
@@ -1907,16 +1907,16 @@ today_date_obj = datetime.now().date()
     tab_watchlist,
     tab_notes,
 ) = st.tabs([
-    "🎯 Dashboard",
-    f"📡 Live ({len(df_live_all)})",
-    f"⚡ Signals ({len(df_all)})",
-    f"🏛️ Inst ({len(df_inst_all)})",
-    f"⭐ Watchlist ({len(st.session_state.watchlist)})",
-    f"📝 Notes ({len(st.session_state.notes)})",
+    "\u1f3af Dashboard",
+    f"\u1f4e1 Live ({len(df_live_all)})",
+    f"\u26a1 Signals ({len(df_all)})",
+    f"\u1f3db\ufe0f Inst ({len(df_inst_all)})",
+    f"\u2b50 Watchlist ({len(st.session_state.watchlist)})",
+    f"\u1f4dd Notes ({len(st.session_state.notes)})",
 ])
 
 # ==============================================================================
-# TAB 1: 🎯 DASHBOARD (PORTRAIT-STACKED)
+# TAB 1: \u1f3af DASHBOARD (PORTRAIT-STACKED)
 # ==============================================================================
 with tab_dashboard:
     available_summary_dates = sorted(
@@ -1925,17 +1925,18 @@ with tab_dashboard:
     )
     default_sum_idx = available_summary_dates.index(today_iso_str) if today_iso_str in available_summary_dates else 0
 
-    m_c1, m_c2 = st.columns(2, gap="small")
-    with m_c1:
-        selected_summary_date = st.selectbox(
-            "Session Date", options=available_summary_dates, index=default_sum_idx,
-            label_visibility="collapsed", key="mob_summary_date_combo",
-        )
-    with m_c2:
-        relay_lookback_days = st.selectbox(
-            "Relay Lookback", options=[5, 10, 15, 20, 30], index=1,
-            format_func=lambda x: f"Relay: {x}D", label_visibility="collapsed", key="mob_summary_relay_lookback",
-        )
+    with st.expander("\u2699\ufe0f Session & Period Controls", expanded=False):
+        m_c1, m_c2 = st.columns(2, gap="small")
+        with m_c1:
+            selected_summary_date = st.selectbox(
+                "Session Date", options=available_summary_dates, index=default_sum_idx,
+                label_visibility="collapsed", key="mob_summary_date_combo",
+            )
+        with m_c2:
+            relay_lookback_days = st.selectbox(
+                "Relay Lookback", options=[5, 10, 15, 20, 30], index=1,
+                format_func=lambda x: f"Relay: {x}D", label_visibility="collapsed", key="mob_summary_relay_lookback",
+            )
 
     day_unified = (
         unified_df[unified_df["Date"] == selected_summary_date].copy()
@@ -1967,7 +1968,7 @@ with tab_dashboard:
         wl_options = [""] + sorted(set(sym_today_ranks.keys()) | wl_set_upper)
         wl_pick = st.selectbox(
             "Toggle Watchlist", options=wl_options,
-            format_func=lambda s: "Toggle Watchlist..." if not s else f"{'● Remove' if s in wl_set_upper else '○ Add'} {s}",
+            format_func=lambda s: "Toggle Watchlist..." if not s else f"{'\u25cf Remove' if s in wl_set_upper else '\u25cb Add'} {s}",
             label_visibility="collapsed", key="mob_summary_wl_quick_toggle",
         )
         if wl_pick:
@@ -1975,7 +1976,7 @@ with tab_dashboard:
             st.session_state["mob_summary_wl_quick_toggle"] = ""
             st.rerun()
     with m_c4:
-        if st.button("🔄 Refresh", use_container_width=True, key="mob_btn_refresh_summary"):
+        if st.button("\u1f504 Refresh", use_container_width=True, key="mob_btn_refresh_summary"):
             st.cache_data.clear()
             st.session_state.watchlist = load_watchlist_synced()
             st.session_state.notes = load_notes_synced()
@@ -2016,9 +2017,9 @@ with tab_dashboard:
         except Exception:
             d_gap = 1
         if today_stage > prior_stage:
-            relay_type, priority_key = f"S{prior_stage}→S{today_stage}", 3
+            relay_type, priority_key = f"S{prior_stage}\u2192S{today_stage}", 3
         elif best_today_rank < prior_rank:
-            relay_type, priority_key = f"#{prior_rank}→#{best_today_rank}", 2
+            relay_type, priority_key = f"#{prior_rank}\u2192#{best_today_rank}", 2
         else:
             relay_type, priority_key = "HOLD", 1
         relay_records.append({
@@ -2033,12 +2034,12 @@ with tab_dashboard:
         f"""
         <div class="hnr-kpi-bar">
           <div class="hnr-kpi-group">
-            <span class="hnr-kpi-item">📅 <b>{html.escape(selected_summary_date)}</b></span>
+            <span class="hnr-kpi-item">\u1f4c5 <b>{html.escape(selected_summary_date)}</b></span>
             <span class="hnr-kpi-item">Active: <span class="hnr-kpi-num">{len(sym_today_ranks)}</span></span>
             <span class="hnr-kpi-item">T1: <span class="hnr-kpi-green">{len(tier1_active_syms)}</span></span>
-            <span class="hnr-kpi-item">⚡ Conf: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
-            <span class="hnr-kpi-item">🔁 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
-            <span class="hnr-kpi-item">★ WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
+            <span class="hnr-kpi-item">\u26a1 Conf: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
+            <span class="hnr-kpi-item">\u1f501 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
+            <span class="hnr-kpi-item">\u2605 WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
           </div>
         </div>
         """,
@@ -2070,8 +2071,8 @@ with tab_dashboard:
         f"""
         <div class="hnr-panel-card">
           <div class="hnr-panel-hdr">
-            <span>⚡ Same-Day Confluence ({len(confluence_records)})</span>
-            <span class="hnr-panel-sub">Tap ○/● for Watchlist</span>
+            <span>\u26a1 Same-Day Confluence ({len(confluence_records)})</span>
+            <span class="hnr-panel-sub">Tap \u25cb/\u25cf for Watchlist</span>
           </div>
           {conf_body_html}
         </div>
@@ -2127,8 +2128,8 @@ with tab_dashboard:
         f"""
         <div class="hnr-panel-card">
           <div class="hnr-panel-hdr">
-            <span>🏆 9 Institutional Screeners</span>
-            <span class="hnr-panel-sub">Gold = 2+ · Tap Stock for TV</span>
+            <span>\u1f3c6 9 Institutional Screeners</span>
+            <span class="hnr-panel-sub">Gold = 2+ \u00b7 Tap Stock for TV</span>
           </div>
           <div class="hnr-x-scroll">
             <table class="hnr-rank-table">
@@ -2154,7 +2155,7 @@ with tab_dashboard:
             flow_html = (
                 f"<span class='hnr-mini-tag {p_meta['tag_cls']}'>{html.escape(p_meta['compact_label'])}</span>"
                 f"<span style='color:#64748b;font-size:0.65rem;'>({r_item['prior_date'][5:]})</span>"
-                f"<span class='hnr-relay-arrow'>➔</span>"
+                f"<span class='hnr-relay-arrow'>\u2794</span>"
                 f"<span class='hnr-mini-tag {t_meta['tag_cls']}'>{html.escape(t_meta['compact_label'])}</span>"
             )
             relay_trs.append(
@@ -2164,7 +2165,7 @@ with tab_dashboard:
             )
         relay_body_html = (
             "<div class='hnr-x-scroll'><table class='hnr-rank-table'>"
-            "<thead><tr><th>Stock</th><th>Stage</th><th>Prior ➔ Today</th></tr></thead>"
+            "<thead><tr><th>Stock</th><th>Stage</th><th>Prior \u2794 Today</th></tr></thead>"
             f"<tbody>{''.join(relay_trs)}</tbody></table></div>"
         )
     else:
@@ -2174,7 +2175,7 @@ with tab_dashboard:
         f"""
         <div class="hnr-panel-card">
           <div class="hnr-panel-hdr">
-            <span>🔁 Multi-Day Relays ({len(relay_records)})</span>
+            <span>\u1f501 Multi-Day Relays ({len(relay_records)})</span>
             <span class="hnr-panel-sub">Prior {relay_lookback_days}D Window</span>
           </div>
           {relay_body_html}
@@ -2184,7 +2185,7 @@ with tab_dashboard:
     )
 
 # ==============================================================================
-# TAB 2: 📡 LIVE STREAM
+# TAB 2: \u1f4e1 LIVE STREAM
 # ==============================================================================
 with tab_live_stream:
     if live_stream_err:
@@ -2198,23 +2199,24 @@ with tab_live_stream:
         default_live_date_idx = date_options.index(today_iso_str) if today_iso_str in date_options else 0
         default_macd_cats = [c for c in live_categories if str(c).strip().upper() == "MACD"] or [c for c in live_categories if "macd" in str(c).lower()]
 
-        lf1, lf2 = st.columns([1.8, 1.0], gap="small")
-        with lf1:
-            selected_live_date = st.selectbox(
-                "Date", options=date_options, index=default_live_date_idx,
-                label_visibility="collapsed", key="mob_live_stream_date_filter",
-            )
-        with lf2:
-            if st.button("🔄 Sync", use_container_width=True, key="mob_btn_refresh_live_stream"):
-                st.cache_data.clear()
-                st.session_state.watchlist = load_watchlist_synced()
-                st.session_state.notes = load_notes_synced()
-                st.rerun()
+        with st.expander("\u1f50d Filter Categories & Dates", expanded=False):
+            lf1, lf2 = st.columns([1.8, 1.0], gap="small")
+            with lf1:
+                selected_live_date = st.selectbox(
+                    "Date", options=date_options, index=default_live_date_idx,
+                    label_visibility="collapsed", key="mob_live_stream_date_filter",
+                )
+            with lf2:
+                if st.button("\u1f504 Sync", use_container_width=True, key="mob_btn_refresh_live_stream"):
+                    st.cache_data.clear()
+                    st.session_state.watchlist = load_watchlist_synced()
+                    st.session_state.notes = load_notes_synced()
+                    st.rerun()
 
-        selected_live_categories = st.multiselect(
-            "Category", options=live_categories, default=default_macd_cats,
-            label_visibility="collapsed", placeholder="Select Categories...", key="mob_live_stream_category_filter",
-        )
+            selected_live_categories = st.multiselect(
+                "Category", options=live_categories, default=default_macd_cats,
+                label_visibility="collapsed", placeholder="Select Categories...", key="mob_live_stream_category_filter",
+            )
 
         df_live_view = df_live_all.copy()
         if selected_live_date != "All Dates":
@@ -2250,11 +2252,11 @@ with tab_live_stream:
                 if col in {"Symbol", "Day_Hits", "Total_Hits", "Watchlist", "Note"}:
                     continue
                 elif any(k in cl for k in ["ltp", "price", "close", "pivot", "breakout", "sl", "stop"]) and "pct" not in cl and "%" not in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(col, format="₹%.2f")
+                    live_col_config[col] = st.column_config.NumberColumn(col, format="\u20b9%.2f")
                 elif "turnover" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(col, format="₹%.1f Cr")
+                    live_col_config[col] = st.column_config.NumberColumn(col, format="\u20b9%.1f Cr")
                 elif "mcap" in cl or "market cap" in cl:
-                    live_col_config[col] = st.column_config.NumberColumn(col, format="₹%,.0f Cr")
+                    live_col_config[col] = st.column_config.NumberColumn(col, format="\u20b9%,.0f Cr")
                 elif any(k in cl for k in ["pct", "%", "change", "dist"]):
                     live_col_config[col] = st.column_config.NumberColumn(col, format="%.2f%%")
                 elif any(k in cl for k in ["rvol", "ratio", "mult"]):
@@ -2288,7 +2290,7 @@ with tab_live_stream:
                 st.rerun()
 
 # ==============================================================================
-# TAB 3: ⚡ SIGNALS
+# TAB 3: \u26a1 SIGNALS
 # ==============================================================================
 with tab_signals:
     if not df_all.empty:
@@ -2305,34 +2307,35 @@ with tab_signals:
             if f"mob_chk_readiness_{r_opt}" not in st.session_state:
                 st.session_state[f"mob_chk_readiness_{r_opt}"] = r_opt not in saved_unchecked_acts
 
-        st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
-        sr1, sr2, sr3 = st.columns([1.3, 1.3, 0.85], gap="small")
-        with sr1:
-            date_period = st.selectbox("Date Period", options=["Latest Session", "All Dates", "Custom Date"], index=0, label_visibility="collapsed", key="mob_sig_date_period")
-        selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
-        with sr2:
-            with st.popover(f"Strats ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
-                for strat in available_strats:
-                    st.checkbox(strat, key=f"mob_chk_strat_{strat}", on_change=persist_checkbox_group, args=("strat", available_strats, "mob_chk_strat_"))
-        selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
-        with sr3:
-            if st.button("🔄 Sync", use_container_width=True, key="mob_btn_sig_refresh"):
-                st.cache_data.clear()
-                st.session_state.watchlist = load_watchlist_synced()
-                st.session_state.notes = load_notes_synced()
-                st.rerun()
+        with st.expander("\u1f50d Filter Signals (Date, Strategy, R\u00b2, WL)", expanded=False):
+            st.markdown('<div class="sig-compact-row">', unsafe_allow_html=True)
+            sr1, sr2, sr3 = st.columns([1.3, 1.3, 0.85], gap="small")
+            with sr1:
+                date_period = st.selectbox("Date Period", options=["Latest Session", "All Dates", "Custom Date"], index=0, label_visibility="collapsed", key="mob_sig_date_period")
+            selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
+            with sr2:
+                with st.popover(f"Strats ({len(selected_strategies)}/{len(available_strats)})", use_container_width=True):
+                    for strat in available_strats:
+                        st.checkbox(strat, key=f"mob_chk_strat_{strat}", on_change=persist_checkbox_group, args=("strat", available_strats, "mob_chk_strat_"))
+            selected_strategies = [s for s in available_strats if st.session_state.get(f"mob_chk_strat_{s}", True)]
+            with sr3:
+                if st.button("\u1f504 Sync", use_container_width=True, key="mob_btn_sig_refresh"):
+                    st.cache_data.clear()
+                    st.session_state.watchlist = load_watchlist_synced()
+                    st.session_state.notes = load_notes_synced()
+                    st.rerun()
 
-        sr4, sr5, sr6, sr7 = st.columns([0.85, 0.85, 1.15, 1.45], gap="small")
-        with sr4:
-            st.checkbox("Ready", key="mob_chk_readiness_Ready", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
-        with sr5:
-            st.checkbox("Wait", key="mob_chk_readiness_Wait", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
-        selected_readiness = [r_opt for r_opt in readiness_options if st.session_state.get(f"mob_chk_readiness_{r_opt}", True)]
-        with sr6:
-            watchlist_only = st.checkbox(f"WL ({len(st.session_state.watchlist)})", value=False, key="mob_sig_wl_only")
-        with sr7:
-            min_r2 = st.slider("Min R²", 0.0, 1.0, 0.0, 0.05, label_visibility="collapsed", key="mob_sig_min_r2")
-        st.markdown("</div>", unsafe_allow_html=True)
+            sr4, sr5, sr6, sr7 = st.columns([0.85, 0.85, 1.15, 1.45], gap="small")
+            with sr4:
+                st.checkbox("Ready", key="mob_chk_readiness_Ready", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
+            with sr5:
+                st.checkbox("Wait", key="mob_chk_readiness_Wait", on_change=persist_checkbox_group, args=("act", readiness_options, "mob_chk_readiness_"))
+            selected_readiness = [r_opt for r_opt in readiness_options if st.session_state.get(f"mob_chk_readiness_{r_opt}", True)]
+            with sr6:
+                watchlist_only = st.checkbox(f"WL ({len(st.session_state.watchlist)})", value=False, key="mob_sig_wl_only")
+            with sr7:
+                min_r2 = st.slider("Min R\u00b2", 0.0, 1.0, 0.0, 0.05, label_visibility="collapsed", key="mob_sig_min_r2")
+            st.markdown("</div>", unsafe_allow_html=True)
 
         active_date_label = unique_dates[0] if unique_dates else ""
         if date_period == "Latest Session" and unique_dates:
@@ -2346,11 +2349,11 @@ with tab_signals:
             to_dt = d2.date_input("To", value=max_d, min_value=min_d, max_value=max_d, key="mob_sig_custom_to")
             start_b, end_b = (to_dt, from_dt) if from_dt > to_dt else (from_dt, to_dt)
             selected_dates = [d for d in unique_dates if pd.notna(pd.to_datetime(d, errors="coerce")) and start_b <= pd.to_datetime(d, errors="coerce").date() <= end_b]
-            active_date_label = f"{start_b.strftime('%Y-%m-%d')} → {end_b.strftime('%Y-%m-%d')}"
+            active_date_label = f"{start_b.strftime('%Y-%m-%d')} \u2192 {end_b.strftime('%Y-%m-%d')}"
         else:
             selected_dates = list(unique_dates)
             active_date_label = "All Dates" if date_period == "All Dates" else active_date_label
-        st.caption(f"R² ≥ {min_r2:.2f} · Active: {active_date_label}")
+        st.caption(f"R\u00b2 \u2265 {min_r2:.2f} \u00b7 Active: {active_date_label}")
     else:
         st.info("No signals available.")
         selected_dates, selected_strategies, selected_readiness, watchlist_only, min_r2 = [], [], [], False, 0.0
@@ -2392,14 +2395,14 @@ with tab_signals:
                 "Symbol": st.column_config.LinkColumn("Symbol", display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*"),
                 "Watchlist": st.column_config.CheckboxColumn("WL"),
                 "Hits": st.column_config.NumberColumn("Hits", format="%d"),
-                "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
-                "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
+                "LTP": st.column_config.NumberColumn("LTP", format="\u20b9%.2f"),
+                "SL": st.column_config.NumberColumn("SL", format="\u20b9%.2f"),
                 "Risk_Pct": st.column_config.NumberColumn("Risk%", format="%.1f%%"),
                 "Dist_Pct": st.column_config.NumberColumn("52WH%", format="%.1f%%"),
-                "R2": st.column_config.NumberColumn("R²", format="%.2f"),
+                "R2": st.column_config.NumberColumn("R\u00b2", format="%.2f"),
                 "RSI": st.column_config.NumberColumn("RSI", format="%.0f"),
-                "Turnover": st.column_config.NumberColumn("Turn", format="₹%.1f Cr"),
-                "MCap": st.column_config.NumberColumn("MCap", format="₹%,.0f Cr"),
+                "Turnover": st.column_config.NumberColumn("Turn", format="\u20b9%.1f Cr"),
+                "MCap": st.column_config.NumberColumn("MCap", format="\u20b9%,.0f Cr"),
                 "Vol": st.column_config.TextColumn("Vol"),
                 "1W_Vol": st.column_config.TextColumn("1W Vol"),
                 "Note": st.column_config.CheckboxColumn("Note"),
@@ -2431,12 +2434,12 @@ with tab_signals:
             index=view_syms.index(default_sym) if default_sym in view_syms else 0,
             label_visibility="collapsed", key="mob_quick_note_sym",
         )
-        if c_btn.button("📝 Note", use_container_width=True, key="mob_btn_edit_note"):
+        if c_btn.button("\u1f4dd Note", use_container_width=True, key="mob_btn_edit_note"):
             st.session_state.editing_note_for = chosen_note_sym
 
         if chosen_note_sym and (st.session_state.editing_note_for == chosen_note_sym or st.session_state.notes.get(chosen_note_sym)):
             with st.container(border=True):
-                st.markdown(f"**Trade Note — {chosen_note_sym}**")
+                st.markdown(f"**Trade Note \u2014 {chosen_note_sym}**")
                 draft_note = st.text_area(
                     f"Trade plan note for {chosen_note_sym}", value=st.session_state.notes.get(chosen_note_sym, ""),
                     height=180, label_visibility="collapsed", key=f"mob_inline_note_{chosen_note_sym}",
@@ -2459,7 +2462,7 @@ with tab_signals:
                     st.rerun()
 
 # ==============================================================================
-# TAB 4: 🏛️ INSTITUTIONAL SWING
+# TAB 4: \u1f3db\ufe0f INSTITUTIONAL SWING
 # ==============================================================================
 with tab_institutional:
     if inst_sheet_err:
@@ -2467,21 +2470,22 @@ with tab_institutional:
     elif df_inst_all.empty:
         st.info(f"No records found in '{SECTOR_QUANT_TAB_NAME}'.")
     else:
-        ic1, ic2 = st.columns(2, gap="small")
-        inst_from_dt = ic1.date_input("From", value=today_date_obj, key="mob_inst_from")
-        inst_to_dt = ic2.date_input("To", value=today_date_obj, key="mob_inst_to")
+        with st.expander("\u1f50d Filter Tiers & Dates", expanded=False):
+            ic1, ic2 = st.columns(2, gap="small")
+            inst_from_dt = ic1.date_input("From", value=today_date_obj, key="mob_inst_from")
+            inst_to_dt = ic2.date_input("To", value=today_date_obj, key="mob_inst_to")
 
-        ic3, ic4 = st.columns([2.2, 1.0], gap="small")
-        with ic3:
-            if "Tier" in df_inst_all.columns:
-                inst_tiers = sorted(df_inst_all["Tier"].astype(str).replace("", pd.NA).dropna().unique().tolist())
-                selected_inst_tiers = st.multiselect("Tier", options=inst_tiers, default=inst_tiers, label_visibility="collapsed", key="mob_inst_tier_filter")
-            else:
-                selected_inst_tiers = []
-        with ic4:
-            if st.button("🔄 Sync", use_container_width=True, key="mob_btn_inst_sync"):
-                _fetch_sector_quant_df.clear()
-                st.rerun()
+            ic3, ic4 = st.columns([2.2, 1.0], gap="small")
+            with ic3:
+                if "Tier" in df_inst_all.columns:
+                    inst_tiers = sorted(df_inst_all["Tier"].astype(str).replace("", pd.NA).dropna().unique().tolist())
+                    selected_inst_tiers = st.multiselect("Tier", options=inst_tiers, default=inst_tiers, label_visibility="collapsed", key="mob_inst_tier_filter")
+                else:
+                    selected_inst_tiers = []
+            with ic4:
+                if st.button("\u1f504 Sync", use_container_width=True, key="mob_btn_inst_sync"):
+                    _fetch_sector_quant_df.clear()
+                    st.rerun()
 
         start_i, end_i = (inst_to_dt, inst_from_dt) if inst_from_dt > inst_to_dt else (inst_from_dt, inst_to_dt)
         df_inst_view = df_inst_all.copy()
@@ -2514,9 +2518,9 @@ with tab_institutional:
                 if col in {"Symbol", "Watchlist", "Note", "Date", "Tier"}:
                     continue
                 elif "mcap" in cl or "market cap" in cl:
-                    inst_col_config[col] = st.column_config.NumberColumn(col, format="₹%,.0f Cr")
+                    inst_col_config[col] = st.column_config.NumberColumn(col, format="\u20b9%,.0f Cr")
                 elif any(k in cl for k in ["ltp", "sl", "tgt", "target", "entry", "price", "close"]) and "pct" not in cl and "%" not in cl:
-                    inst_col_config[col] = st.column_config.NumberColumn(col, format="₹%.2f")
+                    inst_col_config[col] = st.column_config.NumberColumn(col, format="\u20b9%.2f")
                 elif "pct" in cl or "dist" in cl:
                     inst_col_config[col] = st.column_config.NumberColumn(col, format="%.2f%%")
                 elif "rsi" in cl or "score" in cl:
@@ -2548,11 +2552,11 @@ with tab_institutional:
                 st.rerun()
 
 # ==============================================================================
-# TAB 5: ⭐ WATCHLIST (PORTRAIT COMMAND CARDS + LIVE TV LTP + ₹500 MANDATE)
+# TAB 5: \u2b50 WATCHLIST (PORTRAIT COMMAND CARDS + LIVE TV LTP + \u20b9500 MANDATE)
 # ==============================================================================
 with tab_watchlist:
     if not st.session_state.watchlist:
-        st.info("Your watchlist is empty. Tap ○ on Dashboard chips or check WL in Signals, Live, or Inst Swing.")
+        st.info("Your watchlist is empty. Tap \u25cb on Dashboard chips or check WL in Signals, Live, or Inst Swing.")
     else:
         unique_wl_syms = list(dict.fromkeys([str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]))
         live_tv_quotes = _fetch_live_tv_quotes(tuple(sorted(unique_wl_syms)))
@@ -2625,7 +2629,7 @@ with tab_watchlist:
         avg_move_cls = "hnr-kpi-green" if avg_move_pct >= 0 else "hnr-kpi-red"
         avg_move_sign = "+" if avg_move_pct > 0 else ""
 
-        if st.button("🔄 Refresh Live LTP & Recompute Sizing", type="primary", use_container_width=True, key="mob_btn_wl_refresh"):
+        if st.button("\u1f504 Refresh Live LTP & Recompute Sizing", type="primary", use_container_width=True, key="mob_btn_wl_refresh"):
             _fetch_live_tv_quotes.clear()
             st.session_state["wl_force_sync_flag"] = True
             st.rerun()
@@ -2634,10 +2638,10 @@ with tab_watchlist:
             f"""
             <div class="hnr-kpi-bar">
               <div class="hnr-kpi-group">
-                <span class="hnr-kpi-item">⭐ WL: <span class="hnr-kpi-num">{len(card_records)}</span></span>
-                <span class="hnr-kpi-item">⚡ Gold: <span class="hnr-kpi-gold">{gold_count}</span></span>
-                <span class="hnr-kpi-item">📈 Profit: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
-                <span class="hnr-kpi-item">📊 Avg: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
+                <span class="hnr-kpi-item">\u2b50 WL: <span class="hnr-kpi-num">{len(card_records)}</span></span>
+                <span class="hnr-kpi-item">\u26a1 Gold: <span class="hnr-kpi-gold">{gold_count}</span></span>
+                <span class="hnr-kpi-item">\u1f4c8 Profit: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
+                <span class="hnr-kpi-item">\u1f4ca Avg: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
               </div>
             </div>
             """,
@@ -2652,13 +2656,13 @@ with tab_watchlist:
             is_editing_this = st.session_state.wl_editing_note_for == sym
 
             card_cls = "wl-cmd-card wl-cmd-card-gold" if rec["is_gold"] else "wl-cmd-card"
-            gold_badge_html = f"<span class='wl-gold-badge'>⚡ {rec['screener_count']}x</span>" if rec["is_gold"] else ""
-            note_lbl = "📝 Edit" if has_existing_note else "📝 Note"
+            gold_badge_html = f"<span class='wl-gold-badge'>\u26a1 {rec['screener_count']}x</span>" if rec["is_gold"] else ""
+            note_lbl = "\u1f4dd Edit" if has_existing_note else "\u1f4dd Note"
             note_active_cls = " is-active" if is_editing_this else ""
             hdr_actions_html = (
                 f"<div class='wl-hdr-actions'>"
                 f"<a class='wl-hdr-btn wl-hdr-btn-note{note_active_cls}' href='#wlnote:{html.escape(sym, quote=True)}'>{note_lbl}</a>"
-                f"<a class='wl-hdr-btn wl-hdr-btn-del' href='#wldel:{html.escape(sym, quote=True)}'>🗑️ Del</a>"
+                f"<a class='wl-hdr-btn wl-hdr-btn-del' href='#wldel:{html.escape(sym, quote=True)}'>\u1f5d1\ufe0f Del</a>"
                 f"</div>"
             )
 
@@ -2674,36 +2678,36 @@ with tab_watchlist:
                     tech_bits.append(f"52WH -{abs(((rec['latest_ltp'] - h52) / h52) * 100.0):.1f}%")
                 if _safe_float(tv_q.get("atr", 0.0)) > 0:
                     tech_bits.append(f"ATR {_safe_float(tv_q.get('atr', 0.0)):.1f}")
-            tech_row_html = f"<div class='wl-meta-row'>{' · '.join(tech_bits)}</div>" if tech_bits else ""
+            tech_row_html = f"<div class='wl-meta-row'>{' \u00b7 '.join(tech_bits)}</div>" if tech_bits else ""
 
             disc_mmdd = rec["disc_dt"][5:10] if len(rec["disc_dt"]) >= 10 else (rec["disc_dt"] or "--")
-            disc_px_str = f"₹{rec['disc_px']:,.2f}" if rec["disc_px"] > 0 else "—"
-            ltp_str = f"₹{rec['latest_ltp']:,.2f}" if rec["latest_ltp"] > 0 else "—"
+            disc_px_str = f"\u20b9{rec['disc_px']:,.2f}" if rec["disc_px"] > 0 else "\u2014"
+            ltp_str = f"\u20b9{rec['latest_ltp']:,.2f}" if rec["latest_ltp"] > 0 else "\u2014"
             if rec["delta_rs"] > 0.005:
-                delta_cls, delta_txt = "wl-delta-pill wl-delta-pos", f"Δ +{rec['delta_rs']:,.2f} (+{rec['delta_pct']:.2f}%)"
+                delta_cls, delta_txt = "wl-delta-pill wl-delta-pos", f"\u0394 +{rec['delta_rs']:,.2f} (+{rec['delta_pct']:.2f}%)"
             elif rec["delta_rs"] < -0.005:
-                delta_cls, delta_txt = "wl-delta-pill wl-delta-neg", f"Δ {rec['delta_rs']:,.2f} ({rec['delta_pct']:.2f}%)"
+                delta_cls, delta_txt = "wl-delta-pill wl-delta-neg", f"\u0394 {rec['delta_rs']:,.2f} ({rec['delta_pct']:.2f}%)"
             else:
-                delta_cls, delta_txt = "wl-delta-pill wl-delta-flat", "Δ 0.00 (0.00%)"
+                delta_cls, delta_txt = "wl-delta-pill wl-delta-flat", "\u0394 0.00 (0.00%)"
 
             sizing_rows_html = []
             for pl in rec["plans"]:
-                cap_str = f"₹{_format_indian_number_str(str(int(round(pl['cap_req']))))}" if pl["cap_req"] > 0 else "—"
+                cap_str = f"\u20b9{_format_indian_number_str(str(int(round(pl['cap_req']))))}" if pl["cap_req"] > 0 else "\u2014"
                 sizing_rows_html.append(
                     f"<tr>"
                     f"<td style='font-weight:700;'>{html.escape(pl['screener'])}</td>"
-                    f"<td>₹{pl['entry']:,.2f}</td>"
-                    f"<td class='wl-sl-txt'>₹{pl['sl']:,.2f} ({pl['risk_pct']:.1f}%)</td>"
-                    f"<td class='wl-tgt-txt'>₹{pl['target']:,.2f}</td>"
+                    f"<td>\u20b9{pl['entry']:,.2f}</td>"
+                    f"<td class='wl-sl-txt'>\u20b9{pl['sl']:,.2f} ({pl['risk_pct']:.1f}%)</td>"
+                    f"<td class='wl-tgt-txt'>\u20b9{pl['target']:,.2f}</td>"
                     f"<td class='wl-qty-txt'>{pl['shares']}</td>"
                     f"<td>{cap_str}</td>"
-                    f"<td class='wl-sl-txt'>₹{pl['max_loss']:,.0f}</td>"
-                    f"<td class='wl-tgt-txt'>₹{pl['gain_2r']:,.0f}</td>"
+                    f"<td class='wl-sl-txt'>\u20b9{pl['max_loss']:,.0f}</td>"
+                    f"<td class='wl-tgt-txt'>\u20b9{pl['gain_2r']:,.0f}</td>"
                     f"</tr>"
                 )
 
             note_preview_html = (
-                f"<div class='wl-note-preview'>📝 {html.escape(str(st.session_state.notes.get(sym, '')).splitlines()[0][:80])}</div>"
+                f"<div class='wl-note-preview'>\u1f4dd {html.escape(str(st.session_state.notes.get(sym, '')).splitlines()[0][:80])}</div>"
                 if has_existing_note and not is_editing_this
                 else ""
             )
@@ -2713,14 +2717,14 @@ with tab_watchlist:
                 <div class="{card_cls}">
                   <div class="wl-cmd-top">
                     <div style="display:flex;align-items:center;gap:0.28rem;">
-                      <a class="wl-sym-link" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(sym)} ↗</a>
+                      <a class="wl-sym-link" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(sym)} \u2197</a>
                       {gold_badge_html}
                     </div>
                     {hdr_actions_html}
                   </div>
                   {tech_row_html}
                   <div class="wl-price-strip">
-                    <span>📌 {html.escape(disc_mmdd)}: <b>{disc_px_str}</b> → 📡 <b>{ltp_str}</b></span>
+                    <span>\u1f4cc {html.escape(disc_mmdd)}: <b>{disc_px_str}</b> \u2192 \u1f4e1 <b>{ltp_str}</b></span>
                     <span class="{delta_cls}">{html.escape(delta_txt)}</span>
                   </div>
                   <div class="hnr-x-scroll">
@@ -2762,7 +2766,7 @@ with tab_watchlist:
                     st.rerun()
 
 # ==============================================================================
-# TAB 6: 📝 NOTES
+# TAB 6: \u1f4dd NOTES
 # ==============================================================================
 with tab_notes:
     noted_items = {
@@ -2784,7 +2788,7 @@ with tab_notes:
             label_visibility="collapsed", key="mob_notes_sym_select",
         )
         st.session_state.selected_note_viewer_sym = active_note_sym
-        if nc2.button("🗑️ Delete", key=f"mob_delete_note_{active_note_sym}", use_container_width=True):
+        if nc2.button("\u1f5d1\ufe0f Delete", key=f"mob_delete_note_{active_note_sym}", use_container_width=True):
             st.session_state.notes.pop(active_note_sym, None)
             if st.session_state.editing_note_for == active_note_sym:
                 st.session_state.editing_note_for = None
@@ -2796,7 +2800,7 @@ with tab_notes:
         with st.container(border=True):
             tv_href = _build_tv_link(active_note_sym)
             st.markdown(
-                f'<a class="notes-sym-link" href="{tv_href}" target="_blank" rel="noopener noreferrer">{active_note_sym} ↗</a>',
+                f'<a class="notes-sym-link" href="{tv_href}" target="_blank" rel="noopener noreferrer">{active_note_sym} \u2197</a>',
                 unsafe_allow_html=True,
             )
             matched_tags = []
