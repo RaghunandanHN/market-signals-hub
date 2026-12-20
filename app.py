@@ -4,8 +4,15 @@ import json
 import math
 import os
 import re
+import urllib.parse
 import urllib.request
 import warnings
+import xml.etree.ElementTree as ET
+
+try:
+    import yfinance as yf
+except Exception:
+    yf = None
 import gspread
 import pandas as pd
 import streamlit as st
@@ -14,7 +21,7 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 
 st.set_page_config(
     page_title="Market Signals Hub",
-    page_icon="📊",
+    page_icon="\U0001f4ca",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -627,6 +634,141 @@ st.markdown(
         overflow: hidden;
         text-overflow: ellipsis;
       }
+      /* Deep Dive Institutional Execution & Sentiment Cards */
+      .dd-card {
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-top: 4px solid #0284c7;
+        border-radius: 8px;
+        padding: 0.55rem 0.7rem;
+        margin-bottom: 0.55rem;
+        box-shadow: 0 2px 5px rgba(15, 23, 42, 0.06);
+      }
+      .dd-card-aplus {
+        border-top: 4px solid #16a34a;
+        background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 18%);
+      }
+      .dd-card-warn {
+        border-top: 4px solid #d97706;
+        background: linear-gradient(180deg, #fffbeb 0%, #ffffff 18%);
+      }
+      .dd-hdr {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1.5px solid #e2e8f0;
+        padding-bottom: 0.3rem;
+        margin-bottom: 0.38rem;
+        gap: 0.4rem;
+      }
+      .dd-sym {
+        font-size: 1.08rem;
+        font-weight: 800;
+        color: #0369a1 !important;
+        text-decoration: none !important;
+      }
+      .dd-score-pill {
+        font-size: 0.84rem;
+        font-weight: 800;
+        padding: 0.12rem 0.48rem;
+        border-radius: 9999px;
+        white-space: nowrap;
+      }
+      .dd-score-hi { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+      .dd-score-md { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
+      .dd-score-lo { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+      .dd-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 0.32rem;
+        margin-bottom: 0.38rem;
+      }
+      .dd-metric-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 0.28rem 0.4rem;
+      }
+      .dd-m-lbl {
+        font-size: 0.67rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: #64748b;
+        letter-spacing: 0.02em;
+      }
+      .dd-m-val {
+        font-size: 0.84rem;
+        font-weight: 800;
+        color: #0f172a;
+        margin-top: 0.06rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .dd-m-sub {
+        font-size: 0.7rem;
+        color: #475569;
+        margin-top: 0.04rem;
+      }
+      .dd-badge {
+        display: inline-block;
+        padding: 0.04rem 0.32rem;
+        border-radius: 4px;
+        font-size: 0.7rem;
+        font-weight: 700;
+        margin-right: 0.22rem;
+        margin-bottom: 0.14rem;
+        white-space: nowrap;
+      }
+      .dd-b-green { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+      .dd-b-amber { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+      .dd-b-red { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+      .dd-b-blue { background: #e0f2fe; color: #075985; border: 1px solid #7dd3fc; }
+      .dd-b-slate { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+      .dd-sec-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 0.3rem 0.45rem;
+        margin-bottom: 0.32rem;
+        font-size: 0.78rem;
+      }
+      .dd-sec-title {
+        font-size: 0.7rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        color: #334155;
+        margin-bottom: 0.16rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .dd-post-item {
+        font-size: 0.74rem;
+        color: #1e293b;
+        padding: 0.1rem 0;
+        border-bottom: 1px dashed #e2e8f0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dd-post-item:last-child { border-bottom: none; }
+      .dd-post-link {
+        color: #0369a1 !important;
+        text-decoration: none !important;
+        font-weight: 600;
+      }
+      .dd-post-link:hover { text-decoration: underline !important; }
+      .dd-verdict-bar {
+        background: #0f172a;
+        color: #f8fafc;
+        border-radius: 6px;
+        padding: 0.28rem 0.5rem;
+        font-size: 0.78rem;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.4rem;
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -725,7 +867,7 @@ def _safe_float(val, default: float = 0.0) -> float:
         return default if math.isnan(float(val)) else float(val)
     s = (
         str(val)
-        .replace("₹", "")
+        .replace("\u20b9", "")
         .replace(",", "")
         .replace("%", "")
         .replace("Cr", "")
@@ -1115,7 +1257,7 @@ def persist_checkbox_group(
 def _clean_num(series: pd.Series, default: float = 0.0) -> pd.Series:
     cleaned = (
         series.astype(str)
-        .str.replace("₹", "", regex=False)
+        .str.replace("\u20b9", "", regex=False)
         .str.replace(",", "", regex=False)
         .str.replace("%", "", regex=False)
         .str.strip()
@@ -1147,22 +1289,22 @@ def _normalize_signals(raw_df: pd.DataFrame) -> pd.DataFrame:
         "Alert Count": "Hits",
         "Alerts": "Hits",
         "Last Seen": "Time",
-        "LTP (₹)": "LTP",
-        "Stop Loss (₹)": "SL",
+        "LTP (\u20b9)": "LTP",
+        "Stop Loss (\u20b9)": "SL",
         "Stop_Loss": "SL",
         "Risk (%)": "Risk_Pct",
-        "52W High (₹)": "52WH",
+        "52W High (\u20b9)": "52WH",
         "52W High Date": "52W_Date",
         "52W_High_Date": "52W_Date",
         "Dist 52WH (%)": "Dist_Pct",
         "Dist_52WH_Pct": "Dist_Pct",
-        "R²": "R2",
+        "R\u00b2": "R2",
         "Smoothness": "R2",
-        "Smoothness(R²)": "R2",
+        "Smoothness(R\u00b2)": "R2",
         "Daily RSI": "RSI",
-        "Turnover (₹Cr)": "Turnover",
+        "Turnover (\u20b9Cr)": "Turnover",
         "Turnover_Cr": "Turnover",
-        "Market Cap (₹Cr)": "MCap",
+        "Market Cap (\u20b9Cr)": "MCap",
         "Today's Volume": "Vol",
         "1W Avg Volume": "1W_Vol",
     }
@@ -1254,7 +1396,7 @@ def load_signals() -> pd.DataFrame:
 
 
 def _parse_indian_cr_value(val) -> float:
-    s = str(val).replace("₹", "").replace(",", "").replace("Cr", "").strip()
+    s = str(val).replace("\u20b9", "").replace(",", "").replace("Cr", "").strip()
     if not s or s.lower() in {"nan", "none", "-"}:
         return 0.0
     mult = 1.0
@@ -1322,7 +1464,7 @@ def _format_note_value_indian(val_str: str) -> str:
         return ""
     if re.fullmatch(r"[+-]?\d+(?:\.\d+)?(?:\s*:\s*[+-]?\d+(?:\.\d+)?)+", trimmed):
         return trimmed
-    m = re.fullmatch(r"(₹\s*)?([+-]?\d[\d,]*(?:\.\d+)?)", trimmed)
+    m = re.fullmatch(r"(\u20b9\s*)?([+-]?\d[\d,]*(?:\.\d+)?)", trimmed)
     if m:
         prefix = m.group(1) or ""
         return f"{prefix}{_format_indian_number_str(m.group(2))}"
@@ -1474,7 +1616,7 @@ def _normalize_live_stream(raw_df: pd.DataFrame) -> pd.DataFrame:
         cleaned = (
             df[col]
             .astype(str)
-            .str.replace("₹", "", regex=False)
+            .str.replace("\u20b9", "", regex=False)
             .str.replace(",", "", regex=False)
             .str.replace("%", "", regex=False)
             .str.replace("Cr", "", regex=False)
@@ -1643,7 +1785,7 @@ def _normalize_sector_quant(raw_df: pd.DataFrame) -> pd.DataFrame:
         cleaned = (
             df[col]
             .astype(str)
-            .str.replace("₹", "", regex=False)
+            .str.replace("\u20b9", "", regex=False)
             .str.replace(",", "", regex=False)
             .str.replace("%", "", regex=False)
             .str.replace("Cr", "", regex=False)
@@ -2072,8 +2214,8 @@ def _compute_screener_mandate_plan(
     ema_20: float = 0.0,
 ) -> dict:
     """
-    Computes exact ₹500 Mandate position sizing for a specific screener:
-      Net Price Risk = ₹450.00 + ₹50.00 Buffer = Max ₹500.00 Loss
+    Computes exact \u20b9500 Mandate position sizing for a specific screener:
+      Net Price Risk = \u20b9450.00 + \u20b950.00 Buffer = Max \u20b9500.00 Loss
       Shares = floor(450.0 / (Entry - SL))
     """
     entry = float(entry_price or 0.0)
@@ -2169,7 +2311,7 @@ def _render_tv_stock_chip(
         else ""
     )
     chk_cls = "hnr-wl-round-btn is-checked" if is_watchlist else "hnr-wl-round-btn"
-    chk_glyph = "●" if is_watchlist else "○"
+    chk_glyph = "\u25cf" if is_watchlist else "\u25cb"
     chk_title = "Remove from Watchlist" if is_watchlist else "Add to Watchlist"
     wl_hash = f"#wl:{html.escape(clean_sym, quote=True)}"
 
@@ -2269,6 +2411,365 @@ def _build_unified_events(
     return pd.DataFrame(rows)
 
 
+
+# ------------------------------------------------------------------------------
+# Deep Dive Quantitative, Event-Risk & Social Sentiment Analytics Engine
+# ------------------------------------------------------------------------------
+_BULLISH_LEXICON = {
+    "breakout", "bullish", "buy", "accumulate", "strong", "rally", "surge",
+    "momentum", "target", "upgrade", "outperform", "beat", "growth", "high",
+    "profit", "expansion", "order", "win", "contract", "long", "support",
+    "rebound", "up", "positive", "boom", "multibagger", "conviction",
+}
+_BEARISH_LEXICON = {
+    "bearish", "sell", "crash", "fall", "drop", "weak", "downgrade", "miss",
+    "loss", "slump", "plunge", "resistance", "reject", "short", "exit",
+    "overvalued", "trap", "dilution", "pledge", "fraud", "warning", "cut",
+    "down", "negative", "risk", "correction", "dump",
+}
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _fetch_deep_dive_quant_pack(symbols: tuple[str, ...]) -> dict[str, dict]:
+    clean_syms = [str(s).strip().upper() for s in symbols if str(s).strip()]
+    result: dict[str, dict] = {}
+    if not clean_syms or yf is None:
+        return result
+
+    yf_tickers = [f"{s}.NS" for s in clean_syms]
+    all_dl = list(dict.fromkeys(yf_tickers + ["^NSEI"]))
+
+    hist_df = pd.DataFrame()
+    try:
+        hist_df = yf.download(
+            tickers=all_dl,
+            period="1y",
+            interval="1d",
+            auto_adjust=True,
+            group_by="ticker",
+            progress=False,
+            threads=True,
+        )
+    except Exception:
+        hist_df = pd.DataFrame()
+
+    def _extract_ticker_df(df_in: pd.DataFrame, tkr: str) -> pd.DataFrame:
+        if df_in is None or df_in.empty:
+            return pd.DataFrame()
+        if isinstance(df_in.columns, pd.MultiIndex):
+            if tkr in df_in.columns.get_level_values(0):
+                return df_in[tkr].dropna(how="all").copy()
+            return pd.DataFrame()
+        return df_in.dropna(how="all").copy()
+
+    nifty_df = _extract_ticker_df(hist_df, "^NSEI")
+    nifty_20d_ret = 0.0
+    if not nifty_df.empty and len(nifty_df) >= 21 and "Close" in nifty_df.columns:
+        c_n = nifty_df["Close"].dropna()
+        if len(c_n) >= 21 and float(c_n.iloc[-21]) > 0:
+            nifty_20d_ret = ((float(c_n.iloc[-1]) / float(c_n.iloc[-21])) - 1.0) * 100.0
+
+    today_dt = datetime.now().date()
+
+    for sym in clean_syms:
+        tkr = f"{sym}.NS"
+        sdf = _extract_ticker_df(hist_df, tkr)
+        metrics = {
+            "ltp": 0.0,
+            "prev_close": 0.0,
+            "open_today": 0.0,
+            "gap_pct": 0.0,
+            "bar_range_pct": 0.0,
+            "cir": 0.0,
+            "rvol_20d": 0.0,
+            "ret_20d": 0.0,
+            "rs_vs_nifty_20d": 0.0,
+            "next_supply_price": 0.0,
+            "room_to_run_pct": 0.0,
+            "clear_sky_tag": "N/A",
+            "sector": "Unknown",
+            "industry": "Unknown",
+            "earnings_date": "",
+            "earnings_days": None,
+            "ex_div_date": "",
+            "ex_div_days": None,
+            "event_flags": [],
+        }
+
+        if not sdf.empty and "Close" in sdf.columns:
+            sdf = sdf.dropna(subset=["Close"])
+            if len(sdf) >= 2:
+                last_row = sdf.iloc[-1]
+                prev_row = sdf.iloc[-2]
+                c_last = _safe_float(last_row.get("Close", 0.0))
+                h_last = _safe_float(last_row.get("High", c_last))
+                l_last = _safe_float(last_row.get("Low", c_last))
+                o_last = _safe_float(last_row.get("Open", c_last))
+                c_prev = _safe_float(prev_row.get("Close", c_last))
+
+                metrics["ltp"] = round(c_last, 2)
+                metrics["prev_close"] = round(c_prev, 2)
+                metrics["open_today"] = round(o_last, 2)
+                if c_prev > 0:
+                    metrics["gap_pct"] = round(((o_last - c_prev) / c_prev) * 100.0, 2)
+                if l_last > 0:
+                    metrics["bar_range_pct"] = round(((h_last - l_last) / l_last) * 100.0, 2)
+                if h_last > l_last:
+                    metrics["cir"] = round((c_last - l_last) / (h_last - l_last), 2)
+                else:
+                    metrics["cir"] = 0.50
+
+                if "Volume" in sdf.columns and len(sdf) >= 21:
+                    v_last = _safe_float(last_row.get("Volume", 0.0))
+                    v_avg20 = _safe_float(sdf["Volume"].iloc[-21:-1].mean(), 0.0)
+                    if v_avg20 > 0:
+                        metrics["rvol_20d"] = round(v_last / v_avg20, 2)
+
+                if len(sdf) >= 21 and _safe_float(sdf["Close"].iloc[-21], 0.0) > 0:
+                    ret_20 = ((c_last / _safe_float(sdf["Close"].iloc[-21])) - 1.0) * 100.0
+                    metrics["ret_20d"] = round(ret_20, 2)
+                    metrics["rs_vs_nifty_20d"] = round(ret_20 - nifty_20d_ret, 2)
+
+                if "High" in sdf.columns and c_last > 0:
+                    prior_highs_60 = sdf["High"].iloc[-61:-1] if len(sdf) > 61 else sdf["High"].iloc[:-1]
+                    prior_highs_252 = sdf["High"].iloc[:-1]
+                    h60 = _safe_float(prior_highs_60.max(), 0.0) if not prior_highs_60.empty else 0.0
+                    h252 = _safe_float(prior_highs_252.max(), 0.0) if not prior_highs_252.empty else 0.0
+                    above_levels = [lvl for lvl in [h60, h252] if lvl > c_last * 1.003]
+                    if not above_levels:
+                        metrics["next_supply_price"] = round(max(h60, h252, c_last), 2)
+                        metrics["room_to_run_pct"] = 99.0
+                        metrics["clear_sky_tag"] = "BLUE SKY (52W HIGH)"
+                    else:
+                        nearest_res = min(above_levels)
+                        room_pct = ((nearest_res - c_last) / c_last) * 100.0
+                        metrics["next_supply_price"] = round(nearest_res, 2)
+                        metrics["room_to_run_pct"] = round(room_pct, 2)
+                        metrics["clear_sky_tag"] = "CLEAR SKY" if room_pct >= 5.0 else ("MODERATE ROOM" if room_pct >= 2.5 else "OVERHEAD WALL")
+
+        try:
+            tk = yf.Ticker(tkr)
+            info = tk.info or {}
+            metrics["sector"] = str(info.get("sector") or "Unknown")
+            metrics["industry"] = str(info.get("industry") or "Unknown")
+
+            cal = None
+            try:
+                cal = tk.calendar
+            except Exception:
+                cal = None
+            earn_dt_obj = None
+            if isinstance(cal, dict) and "Earnings Date" in cal:
+                ed_vals = cal.get("Earnings Date")
+                if isinstance(ed_vals, (list, tuple)) and ed_vals:
+                    cand = ed_vals[0]
+                    if hasattr(cand, "date"):
+                        earn_dt_obj = cand.date()
+                    else:
+                        dt_p = pd.to_datetime(cand, errors="coerce")
+                        if pd.notna(dt_p):
+                            earn_dt_obj = dt_p.date()
+            if earn_dt_obj is not None:
+                d_diff = (earn_dt_obj - today_dt).days
+                metrics["earnings_date"] = earn_dt_obj.strftime("%Y-%m-%d")
+                metrics["earnings_days"] = d_diff
+                if -1 <= d_diff <= 7:
+                    metrics["event_flags"].append(f"EARNINGS IN {d_diff}D ({metrics['earnings_date']})")
+
+            ex_div_ts = info.get("exDividendDate")
+            if ex_div_ts:
+                try:
+                    ex_dt = datetime.fromtimestamp(int(ex_div_ts)).date()
+                    d_ex = (ex_dt - today_dt).days
+                    metrics["ex_div_date"] = ex_dt.strftime("%Y-%m-%d")
+                    metrics["ex_div_days"] = d_ex
+                    if -1 <= d_ex <= 7:
+                        metrics["event_flags"].append(f"EX-DIV IN {d_ex}D ({metrics['ex_div_date']})")
+                except Exception:
+                    pass
+        except Exception:
+            pass
+
+        result[sym] = metrics
+    return result
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _fetch_social_forum_sentiment(sym: str) -> dict:
+    clean_sym = str(sym or "").strip().upper()
+    posts: list[dict] = []
+
+    try:
+        q = urllib.parse.quote(f'"{clean_sym}" (subreddit:IndianStockMarket OR subreddit:IndianStreetBets OR subreddit:IndiaInvestments)')
+        r_url = f"https://www.reddit.com/search.json?q={q}&sort=new&t=month&limit=6"
+        req = urllib.request.Request(
+            r_url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; HNRQuantDeepDive/1.0)"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            rdata = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        for child in rdata.get("data", {}).get("children", [])[:5]:
+            d = child.get("data", {})
+            title = str(d.get("title", "")).strip()
+            sub = str(d.get("subreddit", "reddit")).strip()
+            perm = str(d.get("permalink", "")).strip()
+            if title:
+                posts.append({
+                    "source": f"r/{sub}",
+                    "title": title,
+                    "url": f"https://www.reddit.com{perm}" if perm else "",
+                })
+    except Exception:
+        pass
+
+    try:
+        gq = urllib.parse.quote(f"{clean_sym} NSE stock OR block deal OR results")
+        g_url = f"https://news.google.com/rss/search?q={gq}&hl=en-IN&gl=IN&ceid=IN:en"
+        req = urllib.request.Request(
+            g_url,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; HNRQuantDeepDive/1.0)"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            xml_bytes = resp.read()
+        root = ET.fromstring(xml_bytes)
+        for item in root.findall(".//item")[:5]:
+            title = (item.findtext("title") or "").strip()
+            link = (item.findtext("link") or "").strip()
+            if title:
+                posts.append({
+                    "source": "News/Buzz",
+                    "title": title,
+                    "url": link,
+                })
+    except Exception:
+        pass
+
+    bull_hits = 0
+    bear_hits = 0
+    block_deal_buzz = False
+    for p in posts:
+        low = p["title"].lower()
+        if "block deal" in low or "bulk deal" in low or "promoter" in low:
+            block_deal_buzz = True
+        words = set(re.findall(r"[a-z]+", low))
+        bull_hits += len(words & _BULLISH_LEXICON)
+        bear_hits += len(words & _BEARISH_LEXICON)
+
+    total_hits = bull_hits + bear_hits
+    if total_hits == 0:
+        score = 0
+        label = "NEUTRAL"
+    else:
+        score = int(round(((bull_hits - bear_hits) / total_hits) * 100))
+        label = "BULLISH" if score >= 20 else ("BEARISH" if score <= -20 else "MIXED")
+
+    return {
+        "score": score,
+        "label": label,
+        "bull_hits": bull_hits,
+        "bear_hits": bear_hits,
+        "post_count": len(posts),
+        "block_deal_buzz": block_deal_buzz,
+        "posts": posts[:5],
+    }
+
+
+def _score_deep_dive_execution(
+    ranks: list[int],
+    risk_pct: float,
+    shares: int,
+    q_metrics: dict,
+    sector_cluster_cnt: int,
+    sentiment: dict,
+) -> tuple[int, str, str]:
+    score = 0
+    best_rk = min(ranks) if ranks else 9
+    if best_rk <= 2:
+        score += 22
+    elif best_rk <= 4:
+        score += 18
+    elif best_rk <= 7:
+        score += 13
+    else:
+        score += 9
+    score += min(8, max(0, (len(ranks) - 1) * 4))
+
+    bar_rng = _safe_float(q_metrics.get("bar_range_pct", 0.0))
+    if shares >= 5 and 0.70 <= risk_pct <= 3.00 and bar_rng <= 4.50:
+        score += 25
+        mandate_fit = "A+ TIGHT FIT"
+    elif shares >= 1 and 0.70 <= risk_pct <= 4.50 and bar_rng <= 4.50:
+        score += 18
+        mandate_fit = "A VALID FIT"
+    elif bar_rng > 4.50:
+        score += 10
+        mandate_fit = "B WIDE BAR (PULLBACK ONLY)"
+    else:
+        score += 6
+        mandate_fit = "C LOW QTY / CAP GUARD"
+
+    room = _safe_float(q_metrics.get("room_to_run_pct", 0.0))
+    target_dist = max(2.40, 2.0 * risk_pct)
+    if room >= 1.5 * target_dist or room >= 90.0:
+        score += 20
+    elif room >= target_dist:
+        score += 14
+    elif room >= 0.6 * target_dist:
+        score += 8
+    else:
+        score += 3
+
+    rs_20 = _safe_float(q_metrics.get("rs_vs_nifty_20d", 0.0))
+    if rs_20 >= 5.0:
+        score += 10
+    elif rs_20 >= 2.0:
+        score += 7
+    elif rs_20 >= 0.0:
+        score += 4
+    if sector_cluster_cnt >= 2:
+        score += 5
+    elif sector_cluster_cnt == 1:
+        score += 2
+
+    cir = _safe_float(q_metrics.get("cir", 0.5))
+    rvol = _safe_float(q_metrics.get("rvol_20d", 1.0))
+    if cir >= 0.75:
+        score += 4
+    elif cir >= 0.50:
+        score += 2
+    if rvol >= 1.2:
+        score += 4
+    elif rvol >= 0.8:
+        score += 2
+    if sentiment.get("score", 0) >= 20:
+        score += 2
+    elif sentiment.get("score", 0) <= -20:
+        score -= 2
+
+    gap_pct = _safe_float(q_metrics.get("gap_pct", 0.0))
+    if gap_pct > 2.0:
+        score -= 8
+    if q_metrics.get("event_flags"):
+        score -= 8
+
+    score = max(0, min(100, int(score)))
+
+    if gap_pct > 2.0:
+        verdict = "WAIT: GAP EXHAUSTED (> +2.0%)"
+    elif q_metrics.get("event_flags"):
+        verdict = "CAUTION: IMMINENT EVENT RISK"
+    elif bar_rng > 4.50:
+        verdict = "LIMIT ORDER: 50% BAR RETRACE"
+    elif score >= 80:
+        verdict = "TOP PRIORITY: BUY ON TRIGGER"
+    elif score >= 65:
+        verdict = "SECONDARY: CONFIRM RVOL AT OPEN"
+    else:
+        verdict = "WATCH ONLY: SUB-OPTIMAL R:R"
+
+    return score, mandate_fit, verdict
+
+
 # ------------------------------------------------------------------------------
 # Session State & Data Load
 # ------------------------------------------------------------------------------
@@ -2298,7 +2799,7 @@ df_live_all, live_stream_err = load_live_stream()
 df_inst_all, inst_sheet_err = load_sector_quant()
 unified_df = _build_unified_events(df_all, df_live_all, df_inst_all)
 
-st.markdown("## 📊 Market Signals Hub")
+st.markdown("## \U0001f4ca Market Signals Hub")
 
 # Hidden WebSocket bridge for zero-reload Watchlist toggles & card header actions
 st.text_input(
@@ -2348,7 +2849,7 @@ st.components.v1.html(
           const willCheck = !link.classList.contains("is-checked");
           parentDoc.querySelectorAll('a.hnr-wl-round-btn[href="#wl:' + sym + '"]').forEach(function(el) {
             el.classList.toggle("is-checked", willCheck);
-            el.textContent = willCheck ? "●" : "○";
+            el.textContent = willCheck ? "\u25cf" : "\u25cb";
             const chip = el.closest(".hnr-stock-chip");
             if (chip) chip.classList.toggle("hnr-stock-chip-wl", willCheck);
           });
@@ -2488,18 +2989,20 @@ today_date_obj = datetime.now().date()
     tab_signals,
     tab_institutional,
     tab_watchlist,
+    tab_deep_dive,
     tab_notes,
 ) = st.tabs([
-    "🎯 Dashboard",
-    f"📡 Live Stream ({len(df_live_all)})",
-    f"⚡ Signals ({len(df_all)})",
-    f"🏛️ Institutional Swing ({len(df_inst_all)})",
-    f"⭐ Watchlist ({len(st.session_state.watchlist)})",
-    f"📝 Notes ({len(st.session_state.notes)})",
+    "\U0001f3af Dashboard",
+    f"\U0001f4e1 Live Stream ({len(df_live_all)})",
+    f"\u26a1 Signals ({len(df_all)})",
+    f"\U0001f3db\ufe0f Institutional Swing ({len(df_inst_all)})",
+    f"\u2b50 Watchlist ({len(st.session_state.watchlist)})",
+    f"\U0001f52c Deep Dive ({len(st.session_state.watchlist)})",
+    f"\U0001f4dd Notes ({len(st.session_state.notes)})",
 ])
 
 # ==============================================================================
-# TAB 1: 🎯 DASHBOARD (CONFLUENCE & RELAYS LEFT | POWER RANKING RIGHT)
+# TAB 1: \U0001f3af DASHBOARD (CONFLUENCE & RELAYS LEFT | POWER RANKING RIGHT)
 # ==============================================================================
 with tab_dashboard:
     available_summary_dates = sorted(
@@ -2567,7 +3070,7 @@ with tab_dashboard:
         wl_pick = st.selectbox(
             "Toggle Watchlist",
             options=wl_options,
-            format_func=lambda s: "Toggle Watchlist..." if not s else f"{'● Remove' if s in wl_set_upper else '○ Add'} {s}",
+            format_func=lambda s: "Toggle Watchlist..." if not s else (("\u25cf Remove " if s in wl_set_upper else "\u25cb Add ") + str(s)),
             label_visibility="collapsed",
             key="summary_wl_quick_toggle",
         )
@@ -2577,7 +3080,7 @@ with tab_dashboard:
             st.rerun()
 
     with ctrl_c4:
-        if st.button("🔄 Refresh", use_container_width=True, key="btn_refresh_summary"):
+        if st.button("\U0001f504 Refresh", use_container_width=True, key="btn_refresh_summary"):
             st.cache_data.clear()
             st.session_state.watchlist = load_watchlist_synced()
             st.session_state.notes = load_notes_synced()
@@ -2666,15 +3169,15 @@ with tab_dashboard:
             f"""
             <div class="hnr-kpi-bar">
               <div class="hnr-kpi-group">
-                <span class="hnr-kpi-item">📅 <b>{html.escape(selected_summary_date)}</b></span>
+                <span class="hnr-kpi-item">\U0001f4c5 <b>{html.escape(selected_summary_date)}</b></span>
                 <span class="hnr-kpi-item">Active: <span class="hnr-kpi-num">{len(sym_today_ranks)}</span></span>
                 <span class="hnr-kpi-item">Tier-1: <span class="hnr-kpi-green">{len(tier1_active_syms)}</span></span>
-                <span class="hnr-kpi-item">⚡ Confluence: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
-                <span class="hnr-kpi-item">🔁 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
-                <span class="hnr-kpi-item">★ WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
+                <span class="hnr-kpi-item">\u26a1 Confluence: <span class="hnr-kpi-gold">{len(confluence_records)}</span></span>
+                <span class="hnr-kpi-item">\U0001f501 Relays: <span class="hnr-kpi-num">{len(relay_records)}</span></span>
+                <span class="hnr-kpi-item">\u2605 WL: <span class="hnr-kpi-green">{len(wl_set_upper)}</span></span>
               </div>
               <div style="font-size:0.74rem;color:#cbd5e1;">
-                <span style="background:#fef9c3;color:#854d0e;padding:1px 5px;border-radius:3px;font-weight:700;border:1px solid #eab308;">Gold</span> = 2+ · <b>○/●</b> = WL
+                <span style="background:#fef9c3;color:#854d0e;padding:1px 5px;border-radius:3px;font-weight:700;border:1px solid #eab308;">Gold</span> = 2+ \u00b7 <b>\u25cb/\u25cf</b> = WL
               </div>
             </div>
             """,
@@ -2721,7 +3224,7 @@ with tab_dashboard:
             f"""
             <div class="hnr-panel-card" style="margin-bottom:0.3rem;">
               <div class="hnr-panel-hdr">
-                <span>⚡ Same-Day Multi-Screener Confluence ({len(confluence_records)})</span>
+                <span>\u26a1 Same-Day Multi-Screener Confluence ({len(confluence_records)})</span>
                 <span class="hnr-panel-sub">2+ Engines Confirming Today</span>
               </div>
               {conf_body_html}
@@ -2747,7 +3250,7 @@ with tab_dashboard:
                 flow_html = (
                     f"<span class='hnr-mini-tag {p_meta['tag_cls']}'>{html.escape(p_meta['short_label'])}</span>"
                     f"<span style='color:#64748b;font-size:0.72rem;'>({r_item['prior_date'][5:]})</span>"
-                    f"<span class='hnr-relay-arrow'>➔</span>"
+                    f"<span class='hnr-relay-arrow'>\u2794</span>"
                     f"<span class='hnr-mini-tag {t_meta['tag_cls']}'>{html.escape(t_meta['short_label'])}</span>"
                 )
                 relay_trs.append(
@@ -2759,7 +3262,7 @@ with tab_dashboard:
                 )
             relay_body_html = (
                 "<div class='hnr-scroll-box'><table class='hnr-rank-table'>"
-                "<thead><tr><th>Stock</th><th>Progression</th><th>Prior Stage ➔ Today's Trigger</th></tr></thead>"
+                "<thead><tr><th>Stock</th><th>Progression</th><th>Prior Stage \u2794 Today's Trigger</th></tr></thead>"
                 f"<tbody>{''.join(relay_trs)}</tbody></table></div>"
             )
         else:
@@ -2773,8 +3276,8 @@ with tab_dashboard:
             f"""
             <div class="hnr-panel-card">
               <div class="hnr-panel-hdr">
-                <span>🔁 Multi-Day Stage Progression &amp; Relays ({len(relay_records)})</span>
-                <span class="hnr-panel-sub">Stage 1 (Oversold) ➔ Stage 2 (Momentum) ➔ Stage 3/4 (Coil/BO)</span>
+                <span>\U0001f501 Multi-Day Stage Progression &amp; Relays ({len(relay_records)})</span>
+                <span class="hnr-panel-sub">Stage 1 (Oversold) \u2794 Stage 2 (Momentum) \u2794 Stage 3/4 (Coil/BO)</span>
               </div>
               {relay_body_html}
             </div>
@@ -2847,8 +3350,8 @@ with tab_dashboard:
             f"""
             <div class="hnr-panel-card">
               <div class="hnr-panel-hdr">
-                <span>🏆 Definitive Power Ranking of All 9 Institutional Screeners (Live-Trade Edge)</span>
-                <span class="hnr-panel-sub">Click stock to open TradingView · ○/● Watchlist</span>
+                <span>\U0001f3c6 Definitive Power Ranking of All 9 Institutional Screeners (Live-Trade Edge)</span>
+                <span class="hnr-panel-sub">Click stock to open TradingView \u00b7 \u25cb/\u25cf Watchlist</span>
               </div>
               <table class="hnr-rank-table">
                 <thead>
@@ -2870,7 +3373,7 @@ with tab_dashboard:
         )
 
 # ==============================================================================
-# TAB 2: 📡 LIVE STREAM (DEFAULT: TODAY'S DATE ONLY & "MACD" CATEGORY ONLY)
+# TAB 2: \U0001f4e1 LIVE STREAM (DEFAULT: TODAY'S DATE ONLY & "MACD" CATEGORY ONLY)
 # ==============================================================================
 with tab_live_stream:
     if live_stream_err:
@@ -2920,7 +3423,7 @@ with tab_live_stream:
                 "<div style='height: 1.65rem;'></div>", unsafe_allow_html=True
             )
             if st.button(
-                "🔄 Sync Live Stream",
+                "\U0001f504 Sync Live Stream",
                 use_container_width=True,
                 key="btn_refresh_live_stream",
             ):
@@ -3053,15 +3556,15 @@ with tab_live_stream:
                 ):
                     if "pct" not in cl and "%" not in cl:
                         live_col_config[col] = st.column_config.NumberColumn(
-                            col, format="₹%.2f"
+                            col, format="\u20b9%.2f"
                         )
                 elif "turnover" in cl:
                     live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="₹%.1f Cr"
+                        col, format="\u20b9%.1f Cr"
                     )
                 elif "mcap" in cl or "market cap" in cl:
                     live_col_config[col] = st.column_config.NumberColumn(
-                        col, format="₹%,.0f Cr"
+                        col, format="\u20b9%,.0f Cr"
                     )
                 elif (
                     "pct" in cl
@@ -3136,7 +3639,7 @@ with tab_live_stream:
                 st.rerun()
 
 # ==============================================================================
-# TAB 3: ⚡ SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
+# TAB 3: \u26a1 SIGNALS (COMPACT SINGLE-LINE FILTER BAR)
 # ==============================================================================
 with tab_signals:
     if not df_all.empty:
@@ -3216,7 +3719,7 @@ with tab_signals:
 
         with r6:
             min_r2 = st.slider(
-                "Min R²",
+                "Min R\u00b2",
                 min_value=0.0,
                 max_value=1.0,
                 value=0.0,
@@ -3226,7 +3729,7 @@ with tab_signals:
             )
 
         with r7:
-            if st.button("🔄 Refresh", use_container_width=True, key="btn_sig_refresh"):
+            if st.button("\U0001f504 Refresh", use_container_width=True, key="btn_sig_refresh"):
                 st.cache_data.clear()
                 st.session_state.watchlist = load_watchlist_synced()
                 st.session_state.notes = load_notes_synced()
@@ -3269,13 +3772,13 @@ with tab_signals:
                 if pd.notna(pd.to_datetime(d, errors="coerce"))
                 and start_bound <= pd.to_datetime(d, errors="coerce").date() <= end_bound
             ]
-            active_date_label = f"{start_bound.strftime('%Y-%m-%d')} → {end_bound.strftime('%Y-%m-%d')}"
+            active_date_label = f"{start_bound.strftime('%Y-%m-%d')} \u2192 {end_bound.strftime('%Y-%m-%d')}"
             with d3:
-                st.caption(f"R² ≥ {min_r2:.2f} · Active: {active_date_label}")
+                st.caption(f"R\u00b2 \u2265 {min_r2:.2f} \u00b7 Active: {active_date_label}")
         else:
             selected_dates = list(unique_dates)
             active_date_label = "All Dates" if date_period == "All Dates" else active_date_label
-            st.caption(f"R² ≥ {min_r2:.2f} · Active: {active_date_label}")
+            st.caption(f"R\u00b2 \u2265 {min_r2:.2f} \u00b7 Active: {active_date_label}")
     else:
         st.info("No signals available.")
         selected_dates, selected_strategies, selected_readiness = [], [], []
@@ -3320,15 +3823,15 @@ with tab_signals:
             column_config={
                 "Symbol": st.column_config.LinkColumn("Symbol", display_text=r".*symbol=(?:NSE%3A|NSE:)?([^&]+).*"),
                 "Hits": st.column_config.NumberColumn("Hits", format="%d"),
-                "LTP": st.column_config.NumberColumn("LTP", format="₹%.2f"),
-                "SL": st.column_config.NumberColumn("SL", format="₹%.2f"),
+                "LTP": st.column_config.NumberColumn("LTP", format="\u20b9%.2f"),
+                "SL": st.column_config.NumberColumn("SL", format="\u20b9%.2f"),
                 "Risk_Pct": st.column_config.NumberColumn("Risk%", format="%.1f%%"),
                 "Dist_Pct": st.column_config.NumberColumn("Dist to 52WH%", format="%.1f%%"),
                 "52W_Date": st.column_config.TextColumn("52W Date"),
-                "R2": st.column_config.NumberColumn("R²", format="%.2f"),
+                "R2": st.column_config.NumberColumn("R\u00b2", format="%.2f"),
                 "RSI": st.column_config.NumberColumn("RSI", format="%.0f"),
-                "Turnover": st.column_config.NumberColumn("Turnover", format="₹%.1f Cr"),
-                "MCap": st.column_config.NumberColumn("MCap", format="₹%,.0f Cr"),
+                "Turnover": st.column_config.NumberColumn("Turnover", format="\u20b9%.1f Cr"),
+                "MCap": st.column_config.NumberColumn("MCap", format="\u20b9%,.0f Cr"),
                 "Vol": st.column_config.TextColumn("Vol"),
                 "1W_Vol": st.column_config.TextColumn("1W Vol"),
                 "Watchlist": st.column_config.CheckboxColumn("Watchlist"),
@@ -3384,7 +3887,7 @@ with tab_signals:
             or st.session_state.notes.get(chosen_note_sym)
         ):
             with st.container(border=True):
-                st.markdown(f"**Trade Plan Note — {chosen_note_sym}**")
+                st.markdown(f"**Trade Plan Note \u2014 {chosen_note_sym}**")
                 current_trade_note = st.session_state.notes.get(chosen_note_sym, "")
                 draft_note = st.text_area(
                     f"Trade plan note for {chosen_note_sym}",
@@ -3412,10 +3915,10 @@ with tab_signals:
                     st.rerun()
 
 # ==============================================================================
-# TAB 4: 🏛️ INSTITUTIONAL SWING (FROM GOOGLE SHEET TAB "Sector_Quant")
+# TAB 4: \U0001f3db\ufe0f INSTITUTIONAL SWING (FROM GOOGLE SHEET TAB "Sector_Quant")
 # ==============================================================================
 with tab_institutional:
-    st.markdown("### 🏛️ Institutional Swing (Sector_Quant)")
+    st.markdown("### \U0001f3db\ufe0f Institutional Swing (Sector_Quant)")
 
     if inst_sheet_err:
         st.warning(inst_sheet_err)
@@ -3451,7 +3954,7 @@ with tab_institutional:
         with inst_c4:
             st.markdown("<div style='height: 1.65rem;'></div>", unsafe_allow_html=True)
             if st.button(
-                "🔄 Sync Sector_Quant",
+                "\U0001f504 Sync Sector_Quant",
                 use_container_width=True,
                 key="btn_refresh_inst_swing",
             ):
@@ -3504,12 +4007,12 @@ with tab_institutional:
                     continue
                 elif "mcap" in cl or "market cap" in cl:
                     inst_col_config[col] = st.column_config.NumberColumn(
-                        col, format="₹%,.0f Cr"
+                        col, format="\u20b9%,.0f Cr"
                     )
                 elif any(k in cl for k in ["ltp", "sl", "tgt", "target", "entry", "price", "close"]):
                     if "pct" not in cl and "%" not in cl:
                         inst_col_config[col] = st.column_config.NumberColumn(
-                            col, format="₹%.2f"
+                            col, format="\u20b9%.2f"
                         )
                 elif "pct" in cl or "dist" in cl:
                     inst_col_config[col] = st.column_config.NumberColumn(
@@ -3557,7 +4060,7 @@ with tab_institutional:
                 st.rerun()
 
 # ==============================================================================
-# TAB 5: ⭐ WATCHLIST (COMPACT 2-COLUMN COMMAND GRID + LIVE TV LTP + ₹500 MANDATE)
+# TAB 5: \u2b50 WATCHLIST (COMPACT 2-COLUMN COMMAND GRID + LIVE TV LTP + \u20b9500 MANDATE)
 # ==============================================================================
 with tab_watchlist:
     if not st.session_state.watchlist:
@@ -3583,7 +4086,7 @@ with tab_watchlist:
             force_sheet_sync=force_sync_now,
         )
 
-        # Build card models with screener confluence counts & per-screener ₹500 Mandate plans
+        # Build card models with screener confluence counts & per-screener \u20b9500 Mandate plans
         card_records: list[dict] = []
         in_profit_count = 0
         move_pcts: list[float] = []
@@ -3696,7 +4199,7 @@ with tab_watchlist:
         wl_hdr_btn_col, wl_hdr_kpi_col = st.columns([1.45, 3.55], gap="small")
         with wl_hdr_btn_col:
             if st.button(
-                "🔄 Refresh Live LTP & Recompute Sizing",
+                "\U0001f504 Refresh Live LTP & Recompute Sizing",
                 type="primary",
                 use_container_width=True,
                 key="btn_wl_refresh_live_sizing",
@@ -3710,13 +4213,13 @@ with tab_watchlist:
                 f"""
                 <div class="hnr-kpi-bar">
                   <div class="hnr-kpi-group">
-                    <span class="hnr-kpi-item">⭐ Shortlisted: <span class="hnr-kpi-num">{len(card_records)}</span></span>
-                    <span class="hnr-kpi-item">⚡ Gold Confluence (2+): <span class="hnr-kpi-gold">{gold_count}</span></span>
-                    <span class="hnr-kpi-item">📈 In Profit vs Discovered: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
-                    <span class="hnr-kpi-item">📊 Avg Move: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
+                    <span class="hnr-kpi-item">\u2b50 Shortlisted: <span class="hnr-kpi-num">{len(card_records)}</span></span>
+                    <span class="hnr-kpi-item">\u26a1 Gold Confluence (2+): <span class="hnr-kpi-gold">{gold_count}</span></span>
+                    <span class="hnr-kpi-item">\U0001f4c8 In Profit vs Discovered: <span class="hnr-kpi-green">{in_profit_count}/{len(card_records)}</span></span>
+                    <span class="hnr-kpi-item">\U0001f4ca Avg Move: <span class="{avg_move_cls}">{avg_move_sign}{avg_move_pct:.2f}%</span></span>
                   </div>
                   <div style="font-size:0.74rem;color:#cbd5e1;">
-                    ₹500 Mandate: ₹450 Risk + ₹50 Buffer
+                    \u20b9500 Mandate: \u20b9450 Risk + \u20b950 Buffer
                   </div>
                 </div>
                 """,
@@ -3739,20 +4242,20 @@ with tab_watchlist:
 
                 card_cls = "wl-cmd-card wl-cmd-card-gold" if rec["is_gold"] else "wl-cmd-card"
                 gold_badge_html = (
-                    f"<span class='wl-gold-badge'>⚡ {rec['screener_count']}x CONFLUENCE</span>"
+                    f"<span class='wl-gold-badge'>\u26a1 {rec['screener_count']}x CONFLUENCE</span>"
                     if rec["is_gold"]
                     else ""
                 )
 
                 # Compact header action buttons centered in header row
-                note_lbl = "📝 Edit Note" if has_existing_note else "📝 Note"
+                note_lbl = "\U0001f4dd Edit Note" if has_existing_note else "\U0001f4dd Note"
                 note_active_cls = " is-active" if is_editing_this else ""
                 hdr_actions_html = (
                     f"<div class='wl-hdr-actions'>"
                     f"<a class='wl-hdr-btn wl-hdr-btn-note{note_active_cls}' href='#wlnote:{html.escape(sym, quote=True)}' "
                     f"title='Add or edit trade note for {html.escape(sym, quote=True)}'>{note_lbl}</a>"
                     f"<a class='wl-hdr-btn wl-hdr-btn-del' href='#wldel:{html.escape(sym, quote=True)}' "
-                    f"title='Remove {html.escape(sym, quote=True)} from Watchlist'>🗑️ Del</a>"
+                    f"title='Remove {html.escape(sym, quote=True)} from Watchlist'>\U0001f5d1\ufe0f Del</a>"
                     f"</div>"
                 )
 
@@ -3773,36 +4276,36 @@ with tab_watchlist:
                     atr_v = _safe_float(tv_q.get("atr", 0.0))
                     if atr_v > 0:
                         tech_bits.append(f"ATR {atr_v:.1f}")
-                tech_html = " · ".join(tech_bits)
+                tech_html = " \u00b7 ".join(tech_bits)
 
                 # Price & Performance Strip
                 disc_mmdd = rec["disc_dt"][5:10] if len(rec["disc_dt"]) >= 10 else (rec["disc_dt"] or "--")
-                disc_px_str = f"₹{rec['disc_px']:,.2f}" if rec["disc_px"] > 0 else "—"
-                ltp_str = f"₹{rec['latest_ltp']:,.2f}" if rec["latest_ltp"] > 0 else "—"
+                disc_px_str = f"\u20b9{rec['disc_px']:,.2f}" if rec["disc_px"] > 0 else "\u2014"
+                ltp_str = f"\u20b9{rec['latest_ltp']:,.2f}" if rec["latest_ltp"] > 0 else "\u2014"
                 d_rs = rec["delta_rs"]
                 d_pct = rec["delta_pct"]
                 if d_rs > 0.005:
                     delta_cls = "wl-delta-pill wl-delta-pos"
-                    delta_txt = f"Δ +{d_rs:,.2f} (+{d_pct:.2f}%)"
+                    delta_txt = f"\u0394 +{d_rs:,.2f} (+{d_pct:.2f}%)"
                 elif d_rs < -0.005:
                     delta_cls = "wl-delta-pill wl-delta-neg"
-                    delta_txt = f"Δ {d_rs:,.2f} ({d_pct:.2f}%)"
+                    delta_txt = f"\u0394 {d_rs:,.2f} ({d_pct:.2f}%)"
                 else:
                     delta_cls = "wl-delta-pill wl-delta-flat"
-                    delta_txt = "Δ 0.00 (0.00%)"
+                    delta_txt = "\u0394 0.00 (0.00%)"
 
-                # 8-Column Per-Screener ₹500 Mandate Position Sizing Mini-Table
+                # 8-Column Per-Screener \u20b9500 Mandate Position Sizing Mini-Table
                 sizing_rows_html: list[str] = []
                 for pl in rec["plans"]:
-                    cap_str = f"₹{_format_indian_number_str(str(int(round(pl['cap_req']))))}" if pl["cap_req"] > 0 else "—"
-                    max_loss_str = f"₹{pl['max_loss']:,.0f}" if pl["max_loss"] > 0 else "—"
-                    gain_2r_str = f"₹{pl['gain_2r']:,.0f}" if pl["gain_2r"] > 0 else "—"
+                    cap_str = f"\u20b9{_format_indian_number_str(str(int(round(pl['cap_req']))))}" if pl["cap_req"] > 0 else "\u2014"
+                    max_loss_str = f"\u20b9{pl['max_loss']:,.0f}" if pl["max_loss"] > 0 else "\u2014"
+                    gain_2r_str = f"\u20b9{pl['gain_2r']:,.0f}" if pl["gain_2r"] > 0 else "\u2014"
                     sizing_rows_html.append(
                         f"<tr>"
                         f"<td style='font-weight:700;'>{html.escape(pl['screener'])}</td>"
-                        f"<td>₹{pl['entry']:,.2f}</td>"
-                        f"<td class='wl-sl-txt'>₹{pl['sl']:,.2f} ({pl['risk_pct']:.2f}%)</td>"
-                        f"<td class='wl-tgt-txt'>₹{pl['target']:,.2f}</td>"
+                        f"<td>\u20b9{pl['entry']:,.2f}</td>"
+                        f"<td class='wl-sl-txt'>\u20b9{pl['sl']:,.2f} ({pl['risk_pct']:.2f}%)</td>"
+                        f"<td class='wl-tgt-txt'>\u20b9{pl['target']:,.2f}</td>"
                         f"<td class='wl-qty-txt'>{pl['shares']}</td>"
                         f"<td>{cap_str}</td>"
                         f"<td class='wl-sl-txt'>{max_loss_str}</td>"
@@ -3814,7 +4317,7 @@ with tab_watchlist:
                 if has_existing_note and not is_editing_this:
                     first_line = str(st.session_state.notes.get(sym, "")).splitlines()[0]
                     note_preview_html = (
-                        f"<div class='wl-note-preview'>📝 {html.escape(first_line[:95])}</div>"
+                        f"<div class='wl-note-preview'>\U0001f4dd {html.escape(first_line[:95])}</div>"
                     )
 
                 with grid_cols[col_offset]:
@@ -3823,14 +4326,14 @@ with tab_watchlist:
                         <div class="{card_cls}">
                           <div class="wl-cmd-top">
                             <div style="display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;">
-                              <a class="wl-sym-link" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(sym)} ↗</a>
+                              <a class="wl-sym-link" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">{html.escape(sym)} \u2197</a>
                               {gold_badge_html}
                             </div>
                             {hdr_actions_html}
                             <div class="wl-meta-pills">{tech_html}</div>
                           </div>
                           <div class="wl-price-strip">
-                            <span>📌 Discovered ({html.escape(disc_mmdd)}): <b>{disc_px_str}</b> → 📡 Latest LTP: <b>{ltp_str}</b></span>
+                            <span>\U0001f4cc Discovered ({html.escape(disc_mmdd)}): <b>{disc_px_str}</b> \u2192 \U0001f4e1 Latest LTP: <b>{ltp_str}</b></span>
                             <span class="{delta_cls}">{html.escape(delta_txt)}</span>
                           </div>
                           <table class="wl-sizing-table">
@@ -3898,10 +4401,234 @@ with tab_watchlist:
                             st.rerun()
 
 # ==============================================================================
-# TAB 6: 📝 NOTES
+# TAB 6: DEEP DIVE (EXECUTION SCORECARD, EVENT RISK & SOCIAL SENTIMENT CARDS)
+# ==============================================================================
+with tab_deep_dive:
+    shortlisted_syms = list(
+        dict.fromkeys(
+            [str(s).strip().upper() for s in st.session_state.watchlist if str(s).strip()]
+        )
+    )
+    if not shortlisted_syms:
+        st.info(
+            "No shortlisted stocks yet. Add stocks to your Watchlist from Dashboard, Signals, Live Stream, or Institutional Swing to run Deep Dive analytics."
+        )
+    else:
+        dd_top1, dd_top2 = st.columns([1.4, 3.6], gap="small")
+        with dd_top1:
+            if st.button(
+                "Refresh Deep Dive Analytics",
+                type="primary",
+                use_container_width=True,
+                key="btn_refresh_deep_dive",
+            ):
+                _fetch_deep_dive_quant_pack.clear()
+                _fetch_social_forum_sentiment.clear()
+                _fetch_live_tv_quotes.clear()
+                st.rerun()
+
+        with st.spinner("Computing Execution Scorecards, Overhead Supply, Event-Risk & Social Sentiment..."):
+            dd_tv_quotes = _fetch_live_tv_quotes(tuple(sorted(shortlisted_syms)))
+            dd_quant_map = _fetch_deep_dive_quant_pack(tuple(sorted(shortlisted_syms)))
+            dd_sent_map = {s: _fetch_social_forum_sentiment(s) for s in shortlisted_syms}
+
+        sector_counts: dict[str, int] = {}
+        for s in shortlisted_syms:
+            sec = dd_quant_map.get(s, {}).get("sector", "Unknown")
+            if sec and sec != "Unknown":
+                sector_counts[sec] = sector_counts.get(sec, 0) + 1
+
+        dd_cards_data: list[dict] = []
+        for sym in shortlisted_syms:
+            qm = dd_quant_map.get(sym, {})
+            tv_q = dd_tv_quotes.get(sym, {})
+            sent = dd_sent_map.get(sym, {"score": 0, "label": "NEUTRAL", "post_count": 0, "posts": [], "block_deal_buzz": False})
+
+            sym_ev = unified_df[unified_df["Symbol"] == sym].copy() if not unified_df.empty else pd.DataFrame()
+            ranks_hit = sorted({int(r) for r in sym_ev["Rank"].dropna().tolist()}) if not sym_ev.empty else []
+            best_sl = 0.0
+            if not sym_ev.empty:
+                sl_vals = [_safe_float(v, 0.0) for v in sym_ev.sort_values(by=["Date"], ascending=[False])["SL"].tolist() if _safe_float(v, 0.0) > 0]
+                if sl_vals:
+                    best_sl = sl_vals[0]
+
+            ltp_val = _safe_float(tv_q.get("ltp", 0.0)) or _safe_float(qm.get("ltp", 0.0))
+            plan = _compute_screener_mandate_plan(
+                rank=(ranks_hit[0] if ranks_hit else None),
+                screener_label=(RANK_META_BY_NUM[ranks_hit[0]]["compact_label"] if ranks_hit else "Manual"),
+                entry_price=ltp_val,
+                sheet_sl=best_sl,
+                atr_14=_safe_float(tv_q.get("atr", 0.0)),
+                sma_20=_safe_float(tv_q.get("sma20", 0.0)),
+                ema_20=_safe_float(tv_q.get("ema20", 0.0)),
+            )
+
+            sec_name = qm.get("sector", "Unknown")
+            sec_cnt = sector_counts.get(sec_name, 0)
+            exec_score, mandate_fit, verdict = _score_deep_dive_execution(
+                ranks=ranks_hit,
+                risk_pct=plan["risk_pct"],
+                shares=plan["shares"],
+                q_metrics=qm,
+                sector_cluster_cnt=sec_cnt,
+                sentiment=sent,
+            )
+
+            dd_cards_data.append({
+                "sym": sym,
+                "score": exec_score,
+                "mandate_fit": mandate_fit,
+                "verdict": verdict,
+                "ranks": ranks_hit,
+                "plan": plan,
+                "qm": qm,
+                "tv_q": tv_q,
+                "sent": sent,
+                "sec_cnt": sec_cnt,
+            })
+
+        dd_cards_data.sort(key=lambda x: (x["score"], len(x["ranks"]), x["sym"]), reverse=True)
+        top_pick = dd_cards_data[0]["sym"] if dd_cards_data else "N/A"
+        top_score = dd_cards_data[0]["score"] if dd_cards_data else 0
+        event_warn_cnt = sum(1 for c in dd_cards_data if c["qm"].get("event_flags") or c["sent"].get("block_deal_buzz"))
+
+        with dd_top2:
+            st.markdown(
+                f"""
+                <div class="hnr-kpi-bar">
+                  <div class="hnr-kpi-group">
+                    <span class="hnr-kpi-item">Shortlisted: <span class="hnr-kpi-num">{len(dd_cards_data)}</span></span>
+                    <span class="hnr-kpi-item">#1 Ranked Pick: <span class="hnr-kpi-green">{html.escape(top_pick)} ({top_score}/100)</span></span>
+                    <span class="hnr-kpi-item">Event / Deal Alerts: <span class="hnr-kpi-gold">{event_warn_cnt}</span></span>
+                  </div>
+                  <div style="font-size:0.73rem;color:#cbd5e1;">
+                    100-Pt Execution Scorecard | Ranked Highest to Lowest
+                  </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        for row_idx in range(0, len(dd_cards_data), 2):
+            dd_cols = st.columns(2, gap="small")
+            for c_off in range(2):
+                idx_c = row_idx + c_off
+                if idx_c >= len(dd_cards_data):
+                    break
+                c = dd_cards_data[idx_c]
+                sym = c["sym"]
+                qm = c["qm"]
+                pl = c["plan"]
+                sent = c["sent"]
+                tv_url = _build_tv_link(sym)
+
+                score_v = c["score"]
+                card_cls = "dd-card dd-card-aplus" if score_v >= 80 else ("dd-card dd-card-warn" if (qm.get("event_flags") or _safe_float(qm.get("gap_pct", 0.0)) > 2.0) else "dd-card")
+                score_cls = "dd-score-hi" if score_v >= 80 else ("dd-score-md" if score_v >= 65 else "dd-score-lo")
+
+                badges: list[str] = []
+                mf_cls = "dd-b-green" if c["mandate_fit"].startswith("A") else ("dd-b-amber" if c["mandate_fit"].startswith("B") else "dd-b-red")
+                badges.append(f"<span class='dd-badge {mf_cls}'>{html.escape(c['mandate_fit'])}</span>")
+
+                cs_tag = str(qm.get("clear_sky_tag", "N/A"))
+                cs_cls = "dd-b-green" if ("BLUE" in cs_tag or "CLEAR" in cs_tag) else ("dd-b-amber" if "MOD" in cs_tag else "dd-b-red")
+                badges.append(f"<span class='dd-badge {cs_cls}'>{html.escape(cs_tag)}</span>")
+
+                gap_v = _safe_float(qm.get("gap_pct", 0.0))
+                if gap_v > 2.0:
+                    badges.append(f"<span class='dd-badge dd-b-red'>GAP EXHAUSTED +{gap_v:.1f}%</span>")
+                else:
+                    badges.append(f"<span class='dd-badge dd-b-blue'>GAP {gap_v:+.1f}% OK</span>")
+
+                for ef in qm.get("event_flags", []):
+                    badges.append(f"<span class='dd-badge dd-b-red'>{html.escape(ef)}</span>")
+                if sent.get("block_deal_buzz"):
+                    badges.append("<span class='dd-badge dd-b-amber'>BLOCK/BULK DEAL BUZZ</span>")
+                if not qm.get("event_flags") and not sent.get("block_deal_buzz"):
+                    badges.append("<span class='dd-badge dd-b-slate'>NO IMMINENT EVENT RISK</span>")
+
+                room_v = _safe_float(qm.get("room_to_run_pct", 0.0))
+                room_str = "Blue Sky" if room_v >= 90.0 else f"+{room_v:.1f}% (Rs.{_safe_float(qm.get('next_supply_price', 0.0)):,.1f})"
+                rs_v = _safe_float(qm.get("rs_vs_nifty_20d", 0.0))
+                cir_v = _safe_float(qm.get("cir", 0.0))
+                rvol_v = _safe_float(qm.get("rvol_20d", 0.0))
+                bar_v = _safe_float(qm.get("bar_range_pct", 0.0))
+                earn_str = qm.get("earnings_date") or "None < 7D"
+                exdiv_str = qm.get("ex_div_date") or "None < 7D"
+
+                s_lbl = sent.get("label", "NEUTRAL")
+                s_scr = sent.get("score", 0)
+                s_cls = "dd-b-green" if s_lbl == "BULLISH" else ("dd-b-red" if s_lbl == "BEARISH" else "dd-b-slate")
+                post_rows = []
+                for p in sent.get("posts", [])[:3]:
+                    p_title = html.escape(p["title"][:92])
+                    p_src = html.escape(p["source"])
+                    if p.get("url"):
+                        post_rows.append(
+                            f"<div class='dd-post-item'><b>[{p_src}]</b> "
+                            f"<a class='dd-post-link' href='{html.escape(p['url'], quote=True)}' target='_blank' rel='noopener noreferrer'>{p_title}</a></div>"
+                        )
+                    else:
+                        post_rows.append(f"<div class='dd-post-item'><b>[{p_src}]</b> {p_title}</div>")
+                if not post_rows:
+                    post_rows.append("<div class='dd-post-item' style='color:#64748b;'>No recent Reddit/News forum chatter found.</div>")
+
+                with dd_cols[c_off]:
+                    st.markdown(
+                        f"""
+                        <div class="{card_cls}">
+                          <div class="dd-hdr">
+                            <div>
+                              <a class="dd-sym" href="{html.escape(tv_url, quote=True)}" target="_blank" rel="noopener noreferrer">#{idx_c + 1} {html.escape(sym)} \u2197</a>
+                              <span style="font-size:0.74rem;color:#475569;margin-left:0.35rem;">{html.escape(qm.get('sector', 'Unknown'))} (Cluster: {c['sec_cnt']})</span>
+                            </div>
+                            <span class="dd-score-pill {score_cls}">Score: {score_v}/100</span>
+                          </div>
+                          <div style="margin-bottom:0.32rem;">{''.join(badges)}</div>
+                          <div class="dd-grid">
+                            <div class="dd-metric-box">
+                              <div class="dd-m-lbl">Rs.500 Mandate Fit</div>
+                              <div class="dd-m-val">Qty {pl['shares']} @ Rs.{pl['entry']:,.2f}</div>
+                              <div class="dd-m-sub">SL Rs.{pl['sl']:,.2f} ({pl['risk_pct']:.1f}%) | Bar {bar_v:.1f}%</div>
+                            </div>
+                            <div class="dd-metric-box">
+                              <div class="dd-m-lbl">Clear Sky to 2R</div>
+                              <div class="dd-m-val">{html.escape(room_str)}</div>
+                              <div class="dd-m-sub">2R Tgt: Rs.{pl['target']:,.2f}</div>
+                            </div>
+                            <div class="dd-metric-box">
+                              <div class="dd-m-lbl">RS vs Nifty (20D)</div>
+                              <div class="dd-m-val" style="color:{'#15803d' if rs_v >= 0 else '#b91c1c'};">{rs_v:+.1f}%</div>
+                              <div class="dd-m-sub">CIR: {cir_v:.2f} | RVOL: {rvol_v:.2f}x</div>
+                            </div>
+                          </div>
+                          <div class="dd-sec-box">
+                            <div class="dd-sec-title">
+                              <span>Corporate Action &amp; Event-Risk Audit</span>
+                              <span style="color:#64748b;font-weight:600;">Earnings: {html.escape(earn_str)} | Ex-Div: {html.escape(exdiv_str)}</span>
+                            </div>
+                          </div>
+                          <div class="dd-sec-box">
+                            <div class="dd-sec-title">
+                              <span>Trader Forum &amp; News Sentiment ({sent.get('post_count', 0)} mentions)</span>
+                              <span class="dd-badge {s_cls}" style="margin:0;">{s_lbl} ({s_scr:+d})</span>
+                            </div>
+                            {''.join(post_rows)}
+                          </div>
+                          <div class="dd-verdict-bar">
+                            <span>EXECUTION VERDICT: {html.escape(c['verdict'])}</span>
+                            <span style="color:#38bdf8;">Engines: {len(c['ranks'])}x</span>
+                          </div>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+# ==============================================================================
+# TAB 6: \U0001f4dd NOTES
 # ==============================================================================
 with tab_notes:
-    st.markdown("### 📝 Saved Signal Notes")
+    st.markdown("### \U0001f4dd Saved Signal Notes")
     noted_items = {
         str(sym).strip().upper(): str(txt).strip()
         for sym, txt in st.session_state.notes.items()
@@ -3927,7 +4654,7 @@ with tab_notes:
                     is_sel1 = sym1 == active_note_sym
                     with btn_col1:
                         if st.button(
-                            f"{'▸ ' if is_sel1 else ''}{sym1}",
+                            (("\u25b8 " if is_sel1 else "") + str(sym1)),
                             key=f"note_pane_btn_{sym1}",
                             type="primary" if is_sel1 else "secondary",
                             use_container_width=True,
@@ -3940,7 +4667,7 @@ with tab_notes:
                         is_sel2 = sym2 == active_note_sym
                         with btn_col2:
                             if st.button(
-                                f"{'▸ ' if is_sel2 else ''}{sym2}",
+                                (("\u25b8 " if is_sel2 else "") + str(sym2)),
                                 key=f"note_pane_btn_{sym2}",
                                 type="primary" if is_sel2 else "secondary",
                                 use_container_width=True,
@@ -3954,12 +4681,12 @@ with tab_notes:
                 hdr_col, del_col = st.columns([4.2, 0.8])
                 with hdr_col:
                     st.markdown(
-                        f'<a class="notes-sym-link" href="{tv_href}" target="_blank" rel="noopener noreferrer">{active_note_sym} ↗</a>',
+                        f'<a class="notes-sym-link" href="{tv_href}" target="_blank" rel="noopener noreferrer">{active_note_sym} \u2197</a>',
                         unsafe_allow_html=True,
                     )
                 with del_col:
                     if st.button(
-                        "🗑️ Delete Note",
+                        "\U0001f5d1\ufe0f Delete Note",
                         key=f"delete_note_viewer_{active_note_sym}",
                         use_container_width=True,
                     ):
