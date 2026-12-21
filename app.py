@@ -2366,6 +2366,45 @@ def _render_tv_stock_chip(
     )
 
 
+def _passes_macd_v313_gate(row: pd.Series) -> bool:
+    """
+    MACD v3.1.3 Quality Gate for Live Stream rows:
+      Green_Candle == True, Close_In_Range >= 0.50, RSI_14 in [48.5, 65.0],
+      Vol_Ratio_20D >= 0.80, Pct_From_52W_High >= -28.0, Close > DMA_200,
+      Pct_Below_20DMA in [-1.00, +3.80].
+    Checks only columns present in the worksheet row so partial schemas pass gracefully.
+    """
+    if "Green_Candle" in row.index and str(row.get("Green_Candle", "")).strip() != "":
+        gc_val = str(row.get("Green_Candle", "")).strip().lower()
+        if gc_val in {"false", "0", "no", "f"}:
+            return False
+    if "Close_In_Range" in row.index and _safe_float(row.get("Close_In_Range", -1), -1) >= 0:
+        if _safe_float(row.get("Close_In_Range", 0.0)) < 0.50:
+            return False
+    rsi_col = "RSI_14" if "RSI_14" in row.index else ("RSI" if "RSI" in row.index else None)
+    if rsi_col and _safe_float(row.get(rsi_col, 0.0)) > 0:
+        rsi_v = _safe_float(row.get(rsi_col, 0.0))
+        if not (48.5 <= rsi_v <= 65.0):
+            return False
+    vol_col = "Vol_Ratio_20D" if "Vol_Ratio_20D" in row.index else ("RVOL" if "RVOL" in row.index else None)
+    if vol_col and _safe_float(row.get(vol_col, 0.0)) > 0:
+        if _safe_float(row.get(vol_col, 0.0)) < 0.80:
+            return False
+    if "Pct_From_52W_High" in row.index and str(row.get("Pct_From_52W_High", "")).strip() != "":
+        if _safe_float(row.get("Pct_From_52W_High", 0.0)) < -28.0:
+            return False
+    if "Close" in row.index and "DMA_200" in row.index:
+        c_v = _safe_float(row.get("Close", 0.0))
+        d200 = _safe_float(row.get("DMA_200", 0.0))
+        if c_v > 0 and d200 > 0 and c_v <= d200:
+            return False
+    if "Pct_Below_20DMA" in row.index and str(row.get("Pct_Below_20DMA", "")).strip() != "":
+        p20 = _safe_float(row.get("Pct_Below_20DMA", 0.0))
+        if not (-1.00 <= p20 <= 3.80):
+            return False
+    return True
+
+
 def _build_unified_events(
     sig_df: pd.DataFrame,
     live_df: pd.DataFrame,
@@ -2373,11 +2412,15 @@ def _build_unified_events(
 ) -> pd.DataFrame:
     rows: list[dict] = []
 
+    # 1. Signals (sheet1): Filter for 'Ready' status only (exclude 'Wait' rows)
     if sig_df is not None and not sig_df.empty:
         for _, r in sig_df.iterrows():
             sym = str(r.get("Symbol", "")).strip().upper()
             dt = _parse_iso_date_str(r.get("Date", ""))
             cat = str(r.get("Strategy", "")).strip() or "Uncategorized"
+            act = str(r.get("Action", "")).strip()
+            if _classify_signal_readiness(act) != "Ready":
+                continue
             if sym and dt:
                 rk = _map_signal_to_power_rank("Signals", cat)
                 rows.append({
@@ -2385,17 +2428,20 @@ def _build_unified_events(
                     "Symbol": sym,
                     "Source": "Signals",
                     "Category": cat,
-                    "Action": str(r.get("Action", "")).strip(),
+                    "Action": act,
                     "LTP": _safe_float(r.get("LTP", 0.0)),
                     "SL": _safe_float(r.get("SL", 0.0)),
                     "Rank": rk,
                 })
 
+    # 2. Live Stream (Signals tab): Apply MACD v3.1.3 Quality Gate on MACD rows
     if live_df is not None and not live_df.empty and "Symbol" in live_df.columns:
         for _, r in live_df.iterrows():
             sym = _extract_symbol_from_link(r.get("Symbol", "")).strip().upper()
             dt = _parse_iso_date_str(r.get("Date", ""))
             cat = str(r.get("Category", "")).strip() or "Live"
+            if "macd" in cat.lower() and not _passes_macd_v313_gate(r):
+                continue
             px = _safe_float(
                 r.get("Close", r.get("LTP", r.get("Price", 0.0))), 0.0
             )
@@ -2415,15 +2461,18 @@ def _build_unified_events(
                     "Rank": rk,
                 })
 
+    # 3. Institutional Swing (Sector_Quant): VIP Tier Gate (T1, T2, T3 only for Rank #2 / Relays)
     if inst_df is not None and not inst_df.empty:
         for _, r in inst_df.iterrows():
             sym = str(
                 r.get("_Clean_Symbol", _extract_symbol_from_link(r.get("Symbol", "")))
             ).strip().upper()
             dt = _parse_iso_date_str(r.get("Date", ""))
-            tier = str(r.get("Tier", "")).strip()
-            if tier.upper() == "T6":
+            tier = str(r.get("Tier", "")).strip().upper()
+            if tier == "T6":
                 continue
+            # Only actionable VIP tiers (T1, T2, T3) receive the 93% Tier-1 Rank #2 & trigger relays
+            is_vip_tier = any(tier.startswith(t) for t in ("T1", "T2", "T3")) or tier == ""
             cat = f"Institutional ({tier})" if tier else "Institutional Swing"
             act = str(
                 r.get("Legends Action Plan", r.get("Action", ""))
@@ -2433,7 +2482,7 @@ def _build_unified_events(
                 r.get("SL", r.get("Stop Loss", r.get("Stop_Loss", 0.0))), 0.0
             )
             if sym and dt:
-                rk = _map_signal_to_power_rank("Institutional Swing", cat)
+                rk = 2 if is_vip_tier else None
                 rows.append({
                     "Date": dt,
                     "Symbol": sym,
@@ -2450,7 +2499,6 @@ def _build_unified_events(
             columns=["Date", "Symbol", "Source", "Category", "Action", "LTP", "SL", "Rank"]
         )
     return pd.DataFrame(rows)
-
 
 
 # ------------------------------------------------------------------------------
@@ -2952,18 +3000,39 @@ def _score_deep_dive_execution(
     elif sentiment.get("score", 0) <= -20:
         score -= 2
 
+    # Institutional Volume + RS Surge Bonus (+6 pts)
+    if rvol >= 2.0 and rs_20 >= 10.0:
+        score += 6
+
+    # Overhead Wall Penalty (-10 pts) when room < 2.0%
+    if 0.0 < room < 2.0:
+        score -= 10
+
+    # Block/Bulk Deal Supply Overhang Penalty (-6 pts)
+    if sentiment.get("block_deal_buzz"):
+        score -= 6
+
+    # Gap Exhaustion & Event Risk Penalties
     gap_pct = _safe_float(q_metrics.get("gap_pct", 0.0))
     if gap_pct > 2.0:
         score -= 8
     if q_metrics.get("event_flags"):
         score -= 8
 
+    # Hard Laggard Cap (<= 55/100) when 20D RS vs Nifty < 0%
+    if rs_20 < 0.0:
+        score = min(score, 55)
+
     score = max(0, min(100, int(score)))
 
-    if gap_pct > 2.0:
+    if rs_20 < 0.0:
+        verdict = "VETO: NIFTY LAGGARD (RS < 0%)"
+    elif gap_pct > 2.0:
         verdict = "WAIT: GAP EXHAUSTED (> +2.0%)"
     elif q_metrics.get("event_flags"):
         verdict = "CAUTION: IMMINENT EVENT RISK"
+    elif 0.0 < room < 2.0:
+        verdict = "WAIT: BREAK ABOVE RESISTANCE"
     elif bar_rng > 4.50:
         verdict = "LIMIT ORDER: 50% BAR RETRACE"
     elif score >= 80:
@@ -3297,21 +3366,38 @@ with tab_dashboard:
         s for s, rks in sym_today_ranks.items() if any(r in {1, 2, 3, 4} for r in rks)
     }
 
+    raw_conf_syms = sorted([s for s, rks in sym_today_ranks.items() if len(rks) >= 2])
+    dash_quant_gate_map = _fetch_deep_dive_quant_pack(tuple(raw_conf_syms)) if raw_conf_syms else {}
+
     confluence_records: list[dict] = []
-    for sym, rks in sym_today_ranks.items():
-        if len(rks) < 2:
-            continue
+    demoted_conf_records: list[dict] = []
+    for sym in raw_conf_syms:
+        rks = sym_today_ranks[sym]
         confs = sorted([RANK_META_BY_NUM[r]["confidence"] for r in rks], reverse=True)
         combined_edge = min(99, confs[0] + 2 * (len(confs) - 1))
-        confluence_records.append({
+        qm = dash_quant_gate_map.get(sym, {})
+        rs_v = _safe_float(qm.get("rs_vs_nifty_20d", 0.0))
+        cir_v = _safe_float(qm.get("cir", 0.50))
+        rec_obj = {
             "sym": sym,
             "ranks": rks,
             "count": len(rks),
             "combined_edge": combined_edge,
             "best_rank": min(rks),
-        })
+            "rs_20d": rs_v,
+            "cir": cir_v,
+        }
+        if qm and (rs_v < 0.0 or cir_v < 0.50):
+            demoted_conf_records.append(rec_obj)
+        else:
+            confluence_records.append(rec_obj)
+
     confluence_records.sort(
         key=lambda x: (x["combined_edge"], x["count"], -x["best_rank"], x["sym"]),
+        reverse=True,
+    )
+    demoted_conf_records.sort(
+        key=lambda x: (x["rs_20d"], x["cir"], x["sym"]),
         reverse=True,
     )
 
@@ -3426,14 +3512,42 @@ with tab_dashboard:
                 "</div>"
             )
 
+        demoted_html = ""
+        if demoted_conf_records:
+            dem_trs: list[str] = []
+            for drec in demoted_conf_records:
+                dsym = drec["sym"]
+                dchip = _render_tv_stock_chip(
+                    dsym,
+                    is_confluence=False,
+                    is_watchlist=(dsym in wl_set_upper),
+                    tooltip=f"Demoted: RS {drec['rs_20d']:+.1f}%, CIR {drec['cir']:.2f}",
+                )
+                reason_bits = []
+                if drec["rs_20d"] < 0.0:
+                    reason_bits.append(f"RS {drec['rs_20d']:+.1f}%")
+                if drec["cir"] < 0.50:
+                    reason_bits.append(f"CIR {drec['cir']:.2f}")
+                dem_trs.append(
+                    f"<tr><td style='width:136px;'>{dchip}</td>"
+                    f"<td style='width:110px;'><span class='hnr-rank-badge hnr-t3-badge'>{' | '.join(reason_bits)}</span></td>"
+                    f"<td style='color:#64748b;font-size:0.74rem;'>Demoted from Gold ({drec['count']}x) - Watch Only</td></tr>"
+                )
+            demoted_html = (
+                "<div style='margin-top:0.28rem;padding-top:0.22rem;border-top:1px dashed #cbd5e1;'>"
+                f"<div style='font-size:0.72rem;font-weight:700;color:#92400e;margin-bottom:0.12rem;'>Weak RS / Faded Close (Watch Only: {len(demoted_conf_records)})</div>"
+                "<table class='hnr-rank-table'><tbody>" + "".join(dem_trs) + "</tbody></table></div>"
+            )
+
         st.markdown(
             f"""
             <div class="hnr-panel-card" style="margin-bottom:0.3rem;">
               <div class="hnr-panel-hdr">
                 <span>\u26a1 Same-Day Multi-Screener Confluence ({len(confluence_records)})</span>
-                <span class="hnr-panel-sub">2+ Engines Confirming Today</span>
+                <span class="hnr-panel-sub">Gated: 20D RS &gt; 0% &amp; CIR &gt;= 0.50</span>
               </div>
               {conf_body_html}
+              {demoted_html}
             </div>
             """,
             unsafe_allow_html=True,
@@ -4280,8 +4394,9 @@ with tab_watchlist:
             )
         )
 
-        # Single batch TradingView India Scanner call for all Watchlist symbols
+        # Single batch TradingView India Scanner call + cached Deep Dive quant pack for inline Score & RS
         live_tv_quotes = _fetch_live_tv_quotes(tuple(sorted(unique_wl_syms)))
+        wl_quant_map = _fetch_deep_dive_quant_pack(tuple(sorted(unique_wl_syms)))
 
         # Persist / reconcile Discovered_Price, Discovered_Date, Primary_Screener, Latest_LTP
         force_sync_now = bool(st.session_state.pop("wl_force_sync_flag", False))
@@ -4448,10 +4563,28 @@ with tab_watchlist:
 
                 card_cls = "wl-cmd-card wl-cmd-card-gold" if rec["is_gold"] else "wl-cmd-card"
                 gold_badge_html = (
-                    f"<span class='wl-gold-badge'>\u26a1 {rec['screener_count']}x CONFLUENCE</span>"
+                    f"<span class='wl-gold-badge'>\u26a1 {rec['screener_count']}x</span>"
                     if rec["is_gold"]
                     else ""
                 )
+                w_qm = wl_quant_map.get(sym, {})
+                w_rs = _safe_float(w_qm.get("rs_vs_nifty_20d", 0.0))
+                w_bar = _safe_float(w_qm.get("bar_range_pct", 0.0))
+                w_plan0 = rec["plans"][0] if rec["plans"] else {"risk_pct": 2.0, "shares": 1, "entry": rec["latest_ltp"], "sl": 0.0}
+                w_score, _, _ = _score_deep_dive_execution(
+                    ranks=([rec["best_rank"]] if rec["best_rank"] < 99 else []),
+                    risk_pct=w_plan0["risk_pct"],
+                    shares=w_plan0["shares"],
+                    q_metrics=w_qm,
+                    sector_cluster_cnt=1,
+                    sentiment={"score": 0, "block_deal_buzz": False},
+                )
+                w_sc_cls = "dd-b-green" if w_score >= 70 else ("dd-b-amber" if w_score >= 56 else "dd-b-red")
+                w_rs_cls = "dd-b-green" if w_rs >= 0 else "dd-b-red"
+                gold_badge_html += f" <span class='dd-badge {w_sc_cls}' style='margin:0;'>Score {w_score}</span> <span class='dd-badge {w_rs_cls}' style='margin:0;'>RS {w_rs:+.1f}%</span>"
+                if rec["latest_ltp"] >= 4500.0 or w_bar > 4.50:
+                    retrace_px = round((rec["latest_ltp"] + w_plan0["sl"]) / 2.0, 2) if w_plan0["sl"] > 0 else round(rec["latest_ltp"] * 0.98, 2)
+                    gold_badge_html += f" <span class='dd-badge dd-b-amber' style='margin:0;'>HALF-BAR LIMIT Rs.{retrace_px:,.1f}</span>"
 
                 # Compact header action buttons centered in header row
                 note_lbl = "\U0001f4dd Edit Note" if has_existing_note else "\U0001f4dd Note"
